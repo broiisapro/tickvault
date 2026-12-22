@@ -227,6 +227,28 @@ def build_sample(
     return replace(build, bytes=total_bytes)
 
 
+def has_rows_for_symbol(
+    data: str | Path, date: str, symbol: str = _DEFAULT_SYMBOL
+) -> bool:
+    """Return whether any normalized table holds a ``symbol`` row on ``date``.
+
+    Reads only the ``symbol`` column of the candidate partitions under
+    ``<data>/norm`` and stops at the first matching row. Raises
+    :class:`SampleUsageError` for a malformed date or symbol or a missing
+    data root, the same as :func:`build_sample`.
+    """
+    root = Path(data)
+    iso_date = _validate_date(date)
+    chosen_symbol = _validate_symbol(symbol)
+    _validate_data_root(root)
+    for table_name in TABLES:
+        pattern = f"norm/{table_name}/venue=*/date={iso_date}/hour=*/*.parquet"
+        for path in sorted(root.glob(pattern)):
+            if _count_rows(path, chosen_symbol) > 0:
+                return True
+    return False
+
+
 def _partition_files(
     root: Path, date: str, hour: str, symbol: str
 ) -> dict[str, dict[str, list[Path]]]:
