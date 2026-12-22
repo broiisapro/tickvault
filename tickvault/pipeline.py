@@ -556,7 +556,10 @@ async def _run_buffered_ingest(
     """
     connectors = _build_connectors(venues, symbols, connector_factories)
     if max_gb is not None:
-        _LOGGER.info("max_gb does not apply to a buffered ingester; the writer enforces it")
+        _LOGGER.info(
+            "max_gb does not apply to a buffered ingester; "
+            "enforce it on the writer with 'tickvault consume --max-gb'"
+        )
     await buffer.start()
     stopper = _Stopper(stop_event if stop_event is not None else asyncio.Event())
     queue: asyncio.Queue[tuple[Connector, RawMessage | None]] = asyncio.Queue(
@@ -702,15 +705,6 @@ async def _metrics_tick(metrics: PipelineMetrics) -> None:
         metrics.tick(time.time())
 
 
-async def _writer_tick(parquet: ParquetWriter, metrics: PipelineMetrics | None) -> None:
-    """Flush idle buffers and refresh message ages once per live tick."""
-    while True:
-        await asyncio.sleep(_LIVE_TICK_S)
-        parquet.flush_idle()
-        if metrics is not None:
-            metrics.tick(time.time())
-
-
 async def _writer_lag_tick(
     buffer: Buffer, metrics: PipelineMetrics, position: _ConsumePosition
 ) -> None:
@@ -854,6 +848,7 @@ async def run_writer(
     out: str | Path,
     *,
     duration: float | None = None,
+    max_gb: float | None = None,
     metrics: PipelineMetrics | None = None,
     stop_event: asyncio.Event | None = None,
 ) -> PipelineStats:
@@ -879,7 +874,11 @@ async def run_writer(
 
     ``duration``, ``stop_event``, SIGTERM and SIGINT stop it gracefully: the raw
     writer is flushed, the last offset committed, and the writers and the buffer
-    closed. An unexpected exception or cancellation closes the writers and the
+    closed. ``max_gb`` enforces the same disk guard as the ingester by reusing
+    its tick: the data root's size measured once at start-up plus the writers'
+    monotonic byte counters is checked once per second; past the limit the writer
+    stops gracefully with ``stopped_by="max_gb"``. An unexpected exception or
+    cancellation closes the writers and the
     buffer without committing, so the next writer replays that tail. The raw
     writer is built with ``resume=True``, so a restart in the same data root
     continues beside the previous process's files instead of failing on them.
@@ -894,6 +893,7 @@ async def run_writer(
     previous value: the lag is observability and never fails the writer.
     """
     out_path = Path(out)
+    initial_bytes = _tree_bytes(out_path)
     stopper = _Stopper(stop_event if stop_event is not None else asyncio.Event())
     loop = asyncio.get_running_loop()
     await buffer.start()
@@ -946,7 +946,18 @@ async def run_writer(
         written.clear()
 
     _LOGGER.info("writer starting: out=%s", out_path)
-    ticker = asyncio.create_task(_writer_tick(parquet, metrics))
+    ticker = asyncio.create_task(
+        _tick(
+            parquet,
+            raw_writer,
+            stopper,
+            out_path,
+            initial_bytes,
+            max_gb,
+            metrics,
+            subject="writer",
+        )
+    )
     lag = (
         asyncio.create_task(_writer_lag_tick(buffer, metrics, position))
         if metrics is not None
@@ -1192,14 +1203,16 @@ async def _tick(
     initial_bytes: int,
     max_gb: float | None,
     metrics: PipelineMetrics | None = None,
+    *,
+    subject: str = "ingestion",
 ) -> None:
     """Flush idle Parquet buffers, refresh metrics and enforce ``max_gb``.
 
-    Runs once per second. The size check adds the writers' monotonic byte
-    counters to the data root's size measured once at start-up, so it never
-    walks the tree while the run is live. ``metrics`` only reads the ages of
-    the last raw message per venue from the same tick; it never changes a flush
-    or a stop decision.
+    Runs once per second for both the ingester and the writer. The size check
+    adds the writers' monotonic byte counters to the data root's size measured
+    once at start-up, so it never walks the tree while the run is live.
+    ``metrics`` only reads the ages of the last raw message per venue from the
+    same tick; it never changes a flush or a stop decision.
     """
     while True:
         await asyncio.sleep(_LIVE_TICK_S)
@@ -1212,7 +1225,8 @@ async def _tick(
         limit_bytes = max_gb * 1_000_000_000
         if size_bytes > limit_bytes:
             _LOGGER.warning(
-                "stopping ingestion: %s holds %.3f GB, past the %.3f GB limit",
+                "stopping %s: %s holds %.3f GB, past the %.3f GB limit",
+                subject,
                 out,
                 size_bytes / 1_000_000_000,
                 max_gb,
