@@ -6,10 +6,11 @@ Usage::
     uv run python scripts/build_qa_site.py --data dashboard/sample --out site
 
 ``--site-data`` builds the public site from the published site-data tree
-(CONTRACTS C2/C4): ``index.html`` (latest day, the 30-day table and one inline
-SVG chart per venue), ``history.html``, ``qa-<date>.{html,md,json}`` for every
-published day, ``samples/index.html`` plus the published ``samples/**`` files,
-``latest.json`` copied unchanged and ``.nojekyll``.
+(layout in ``docs/epic-07-scheduled-capture.md``): ``index.html`` (latest day,
+the 30-day table and one inline SVG chart per venue), ``history.html``,
+``qa-<date>.{html,md,json}`` for every published day, ``samples/index.html`` plus
+the published ``samples/**`` files, ``latest.json`` copied unchanged and
+``.nojekyll``.
 
 ``--data`` is the unchanged Phase 1 fallback: for every UTC date with
 normalized Parquet partitions under ``<data>/norm``, the script computes the
