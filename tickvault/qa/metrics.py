@@ -131,10 +131,12 @@ def _add_trade_delta_metrics(
     con: duckdb.DuckDBPyConnection,
     available: set[str],
     accumulators: dict[QAGroup, _Partial],
+    only_venue: str,
 ) -> None:
     parts = [
         "select venue, symbol, cast(date as varchar) as day, exchange_ts_ns, "
-        f"recv_ts_ns - exchange_ts_ns as lag_ns, {_sql_quote(table)} as src from {table}"
+        f"recv_ts_ns - exchange_ts_ns as lag_ns, {_sql_quote(table)} as src from {table} "
+        f"where venue = {_sql_quote(only_venue)}"
         for table in ("trades", "book_deltas")
         if table in available
     ]
@@ -143,20 +145,19 @@ def _add_trade_delta_metrics(
         select venue, symbol, day,
             count(*) filter (where src = 'trades') as trades,
             count(*) filter (where src = 'book_deltas') as book_deltas,
-            quantile_cont(lag_ns, 0.5) / 1000000.0 as lag_p50_ms,
-            quantile_cont(lag_ns, 0.99) / 1000000.0 as lag_p99_ms,
+            quantile_cont(lag_ns, [0.5, 0.99]) as lags,
             count(distinct exchange_ts_ns // {_NS_PER_SECOND}) as seconds,
             min(exchange_ts_ns) // {_NS_PER_SECOND} as first_second,
             max(exchange_ts_ns) // {_NS_PER_SECOND} as last_second
         from ({_union(parts)}) group by venue, symbol, day
         """
     ).fetchall()
-    for venue, symbol, day, trades, book_deltas, lag50, lag99, seconds, first, last in rows:
+    for venue, symbol, day, trades, book_deltas, (lag50, lag99), seconds, first, last in rows:
         partial = _partials_for(accumulators, venue, symbol, day)
         partial.trades = trades
         partial.book_deltas = book_deltas
-        partial.lag_p50_ms = round(lag50, 3)
-        partial.lag_p99_ms = round(lag99, 3)
+        partial.lag_p50_ms = round(lag50 / 1000000.0, 3)
+        partial.lag_p99_ms = round(lag99 / 1000000.0, 3)
         partial.coverage = round(seconds / (last - first + 1), 4)
 
 
@@ -164,17 +165,19 @@ def _add_message_counts(
     con: duckdb.DuckDBPyConnection,
     available: set[str],
     accumulators: dict[QAGroup, _Partial],
+    only_venue: str,
 ) -> None:
     parts = [
         "select distinct venue, symbol, cast(date as varchar) as day, "
-        f"connection_id, ingest_seq from {table}"
+        f"connection_id, ingest_seq from {table} where venue = {_sql_quote(only_venue)}"
         for table in _COUNTED_TABLES
         if table in available
     ]
     if "events" in available:
         parts.append(
             "select distinct venue, symbol, cast(date as varchar) as day, "
-            "connection_id, ingest_seq from events where symbol is not null"
+            "connection_id, ingest_seq from events where symbol is not null "
+            f"and venue = {_sql_quote(only_venue)}"
         )
     rows = con.execute(
         f"select venue, symbol, day, count(*) as messages from ("
@@ -343,10 +346,16 @@ def compute_qa(root: str | Path, date: str | Date | None = None) -> list[QARow]:
     con = duckdb.connect()
     try:
         available = _create_views(con, root_path, iso_date)
-        if {"trades", "book_deltas"} & available:
-            _add_trade_delta_metrics(con, available, accumulators)
-        if available:
-            _add_message_counts(con, available, accumulators)
+        # The heavy aggregates keep every lag value and message key of what they
+        # read in memory, so a long day is read one venue at a time.
+        venues = sorted(
+            {path.name.removeprefix("venue=") for path in root_path.glob("norm/*/venue=*")}
+        )
+        for venue in venues:
+            if {"trades", "book_deltas"} & available:
+                _add_trade_delta_metrics(con, available, accumulators, venue)
+            if available:
+                _add_message_counts(con, available, accumulators, venue)
         if "book_snapshots" in available:
             _add_venue_snapshots(con, accumulators)
         if "events" in available:
