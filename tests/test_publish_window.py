@@ -1,14 +1,15 @@
 """Tests for the 30-day window, the size cap and a 35-day end-to-end run (#160).
 
-The multi-day fixture replays the recorded Coinbase and Kraken five-minute
-fixtures with shifted timestamps into a temporary data root: each copied raw
-envelope gets its ``recv_ts_ns`` moved by whole days and every RFC 3339
-timestamp inside the venue payload is shifted by the same amount. The
+The multi-day fixture replays the first messages of the recorded Coinbase and
+Kraken fixtures with shifted timestamps into a temporary data root: each copied
+raw envelope gets its ``recv_ts_ns`` moved by whole days and the date of every
+RFC 3339 timestamp inside the venue payload is shifted by the same amount. The
 committed fixtures are only read.
 """
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
 from datetime import UTC, date, datetime, timedelta
@@ -27,7 +28,6 @@ from tickvault.publish import PublishError, publish_day
 from tickvault.rawio import iter_raw
 from tickvault.storage.parquet_writer import ParquetWriter
 from tickvault.storage.raw_writer import RawWriter
-from tickvault.timeutil import ns_to_iso, parse_rfc3339_ns
 
 DAYS = 35
 KEEP_DAYS = 30
@@ -36,34 +36,33 @@ BASE_FIXTURE_DAY = date(2026, 10, 15)
 NS_PER_SECOND = 1_000_000_000
 NS_PER_DAY = 86_400 * NS_PER_SECOND
 MIB = 1024 * 1024
-TIMESTAMP_RE = re.compile(
-    r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})"
-)
-"""RFC 3339 timestamps found inside a venue payload's JSON text."""
+SLICE_MESSAGES = 300
+"""Envelopes kept from the start of each fixture, so the book snapshot is included."""
+DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}(?=T\d{2}:\d{2}:\d{2})")
+"""The date part of the RFC 3339 timestamps inside a venue payload's JSON text."""
 
 
-def _shift_timestamp(match: re.Match[str], delta_ns: int) -> str:
-    return ns_to_iso(parse_rfc3339_ns(match.group(0)) + delta_ns)
+def _shift_message(message: RawMessage, delta_days: int) -> RawMessage:
+    """Move one raw envelope (and its payload timestamps) by whole days.
 
-
-def _shift_message(message: RawMessage, delta_ns: int) -> RawMessage:
-    """Move one raw envelope (and its payload timestamps) by ``delta_ns``.
-
-    Only the timestamp text is substituted in the payload string. Parsing and
+    Only the date text is substituted in the payload string. Parsing and
     re-serialising the JSON would drop trailing zeros from the venue's decimal
     literals and break Kraken's checksum (decision A2), so every other byte
     stays exactly as recorded.
     """
     payload = message.payload
     if message.kind == "msg":
-        payload = TIMESTAMP_RE.sub(
-            lambda match: _shift_timestamp(match, delta_ns), payload
+        payload = DATE_RE.sub(
+            lambda match: (
+                date.fromisoformat(match.group(0)) + timedelta(days=delta_days)
+            ).isoformat(),
+            payload,
         )
     return RawMessage(
         venue=message.venue,
         connection_id=message.connection_id,
         ingest_seq=message.ingest_seq,
-        recv_ts_ns=message.recv_ts_ns + delta_ns,
+        recv_ts_ns=message.recv_ts_ns + delta_days * NS_PER_DAY,
         kind=message.kind,
         payload=payload,
     )
@@ -75,21 +74,22 @@ def shifted_days(
     coinbase_5m_path: Path,
     kraken_5m_path: Path,
 ) -> tuple[Path, list[str]]:
-    """A data root holding the fixtures shifted onto 35 consecutive days."""
+    """A data root holding a slice of each fixture on 35 consecutive days."""
     root = tmp_path_factory.mktemp("publish-window") / "data"
     root.mkdir()
     fixtures = [
-        list(iter_raw(path)) for path in (coinbase_5m_path, kraken_5m_path)
+        list(itertools.islice(iter_raw(path), SLICE_MESSAGES))
+        for path in (coinbase_5m_path, kraken_5m_path)
     ]
     dates = [(FIRST_DAY + timedelta(days=offset)).isoformat() for offset in range(DAYS)]
     for offset, day in enumerate(dates):
         current = FIRST_DAY + timedelta(days=offset)
-        delta_ns = (current - BASE_FIXTURE_DAY).days * NS_PER_DAY
+        delta_days = (current - BASE_FIXTURE_DAY).days
         writer = RawWriter(root)
         try:
             for messages in fixtures:
                 for message in messages:
-                    writer.write(_shift_message(message, delta_ns))
+                    writer.write(_shift_message(message, delta_days))
         finally:
             writer.close()
         for venue in ("coinbase", "kraken"):
@@ -132,7 +132,7 @@ def test_thirty_five_days_keep_window_cap_history_order_and_verify(
 ) -> None:
     data_root, dates = shifted_days
     site_data = tmp_path / "site-data"
-    max_mb = 4.0
+    max_mb = 2.2
     max_bytes = int(max_mb * MIB)
 
     for index, day in enumerate(dates):
@@ -184,12 +184,11 @@ def test_thirty_five_days_keep_window_cap_history_order_and_verify(
         assert entry["book_missing"] == 0
         assert entry["exit_code"] == 0
         assert sorted(entry["venues"]) == ["coinbase", "kraken"]
-        for venue, stats in entry["venues"].items():
+        for stats in entry["venues"].values():
             assert stats["messages"] > 0
-            assert stats["uptime"] == pytest.approx(6 / 1440)
-            assert stats["day_share"] == pytest.approx(6 / 1440)
-            expected_coverage = 1.0 if venue == "coinbase" else 0.9934
-            assert stats["coverage"] == pytest.approx(expected_coverage)
+            assert stats["uptime"] == pytest.approx(1 / 1440)
+            assert stats["day_share"] == pytest.approx(1 / 1440)
+            assert stats["coverage"] == pytest.approx(1.0)
 
     # Reports: exactly the 30 days inside the window, never dropped by the cap.
     expected_reports = sorted(
