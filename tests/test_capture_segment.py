@@ -11,7 +11,13 @@ from pathlib import Path
 
 import pytest
 
-from scripts.capture_segment import INGEST_GRACE_SECONDS, main, plan, run_ingest
+from scripts.capture_segment import (
+    INGEST_GRACE_SECONDS,
+    clamp_segments,
+    main,
+    plan,
+    run_ingest,
+)
 from tickvault.models import RawMessage
 from tickvault.storage.raw_writer import RawWriter
 
@@ -321,6 +327,49 @@ def test_existing_data_is_refused(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as caught:
         main(argv)
     assert caught.value.code == 2
+
+
+# --- resolving a workflow run ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "segments"),
+    [("1", 1), ("4", 4), (" 3 ", 3), ("0", 1), ("-2", 1), ("5", 4), ("999", 4)]
+    + [(text, 1) for text in ("", "two", "2.5", "nan", "1;2")],
+)
+def test_clamp_segments(text: str, segments: int) -> None:
+    assert clamp_segments(text) == segments
+
+
+@pytest.mark.parametrize(
+    ("now", "minutes", "expected"),
+    [
+        (at(23, 47), "", "2026-12-23"),
+        (at(0, 40), "", "2026-12-22"),
+        (at(23, 47), "5", "2026-12-22"),
+    ],
+)
+def test_resolve_prints_the_outputs(
+    now: datetime, minutes: str, expected: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = ["resolve", "--segments=9", f"--minutes={minutes}", "--publish=true"]
+    assert main(argv, now=lambda: now) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"date={expected}",
+        "segments=4",
+        f"minutes={minutes}",
+        "publish=true",
+    ]
+
+
+@pytest.mark.parametrize("extra", [["--minutes=soon"], ["--minutes=0"], ["--publish=yes"]])
+def test_resolve_rejects_bad_input(extra: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    # A mistyped probe must not turn into a six-hour recording.
+    argv = ["resolve", "--segments=1", "--minutes=", "--publish=false", *extra]
+    with pytest.raises(SystemExit) as caught:
+        main(argv)
+    assert caught.value.code == 2
+    assert capsys.readouterr().out == ""
 
 
 def test_run_ingest_returns_the_exit_code() -> None:

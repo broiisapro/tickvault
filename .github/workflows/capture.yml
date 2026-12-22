@@ -1,38 +1,118 @@
 name: Capture
 
 on:
+  schedule:
+    # Shortly before midnight UTC: the run records the day that is about to begin.
+    - cron: "47 23 * * *"
   workflow_dispatch:
     inputs:
+      segments:
+        description: Segments to record, 1 to 4
+        type: number
+        default: 1
       minutes:
-        description: Minutes to record from now
+        description: Minutes per segment, from now (empty records the full window)
         type: string
-        default: "5"
+        default: ""
+      publish:
+        description: Publish the result
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
-  capture-1:
-    name: capture-1
+  resolve:
+    name: resolve
+    if: github.event_name != 'schedule' || vars.TICKVAULT_LIVE == 'on'
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 360
+    timeout-minutes: 10
+    outputs:
+      date: ${{ steps.resolve.outputs.date }}
+      segments: ${{ steps.resolve.outputs.segments }}
+      minutes: ${{ steps.resolve.outputs.minutes }}
+      publish: ${{ steps.resolve.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v10.3.0
       - run: uv sync --frozen --no-default-groups
-      - name: Record
+      - id: resolve
+        shell: bash
         env:
+          SEGMENTS: ${{ github.event_name == 'schedule' && vars.TICKVAULT_SEGMENTS || inputs.segments }}
           MINUTES: ${{ inputs.minutes }}
+          PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+        run: |
+          uv run --no-sync python scripts/capture_segment.py resolve \
+            --segments="$SEGMENTS" --minutes="$MINUTES" --publish="$PUBLISH" \
+            | tee -a "$GITHUB_OUTPUT"
+
+  capture-1:
+    name: capture-1
+    needs: [resolve]
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.segments >= 1 }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 360
+    env:
+      SEGMENT: "1"
+      DATE: ${{ needs.resolve.outputs.date }}
+      MINUTES: ${{ needs.resolve.outputs.minutes }}
+    steps: &record
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.3.0
+      - run: uv sync --frozen --no-default-groups
+      - name: Record
         run: |
           uv run --no-sync python scripts/capture_segment.py \
-            --segment 1 --data capture/data --meta capture/meta.json --minutes "$MINUTES"
+            --segment "$SEGMENT" --date "$DATE" ${MINUTES:+--minutes "$MINUTES"} \
+            --data capture/data --meta capture/meta.json
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: segment-1
+          name: segment-${{ env.SEGMENT }}
           path: capture/
           retention-days: 3
           # The recording is already compressed.
           compression-level: 0
+
+  # A failed segment does not stop the next one, so none of these uses success().
+  capture-2:
+    name: capture-2
+    needs: [resolve, capture-1]
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.segments >= 2 }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 360
+    env:
+      SEGMENT: "2"
+      DATE: ${{ needs.resolve.outputs.date }}
+      MINUTES: ${{ needs.resolve.outputs.minutes }}
+    steps: *record
+
+  capture-3:
+    name: capture-3
+    needs: [resolve, capture-2]
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.segments >= 3 }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 360
+    env:
+      SEGMENT: "3"
+      DATE: ${{ needs.resolve.outputs.date }}
+      MINUTES: ${{ needs.resolve.outputs.minutes }}
+    steps: *record
+
+  capture-4:
+    name: capture-4
+    needs: [resolve, capture-3]
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.segments >= 4 }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 360
+    env:
+      SEGMENT: "4"
+      DATE: ${{ needs.resolve.outputs.date }}
+      MINUTES: ${{ needs.resolve.outputs.minutes }}
+    steps: *record

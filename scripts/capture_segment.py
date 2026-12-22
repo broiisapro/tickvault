@@ -30,6 +30,12 @@ writes about its own connections; ``raw_bytes`` is the compressed size on disk.
 Exit code: 0 when at least one venue delivered messages or the segment was
 skipped, 1 when no venue did, 2 for bad arguments. A silent venue and a failed
 ingest that still left data are reported as ``::warning::`` lines.
+
+``capture_segment.py resolve --segments=N --minutes=M --publish=true|false`` is
+the first step of the capture workflow: it prints the run's ``date``,
+``segments`` (clamped to 1-4, 1 when unreadable), ``minutes`` and ``publish`` as
+step outputs. The date is decided once there, so a segment that starts late
+cannot pick another day.
 """
 
 from __future__ import annotations
@@ -109,6 +115,14 @@ def plan(
     return Plan(day.date(), start, stop, skipped=stop - start < MINIMUM_RECORDING)
 
 
+def clamp_segments(text: str) -> int:
+    """Return the number of segments to run: 1 to 4, and 1 for anything unreadable."""
+    try:
+        return min(max(int(text), 1), SEGMENTS)
+    except ValueError:
+        return 1
+
+
 def run_ingest(command: Sequence[str], timeout: float) -> int:
     """Run ingest and return its exit code, stopping it if it outlives ``timeout`` seconds.
 
@@ -138,6 +152,9 @@ def main(
     run: Callable[[Sequence[str], float], int] = run_ingest,
 ) -> int:
     """Record one segment; the clock and the ingest runner are injectable for tests."""
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "resolve":
+        return _resolve(argv[1:], now())
     began = now()
     args = _parse_args(argv)
     target = plan(began, args.segment, args.date, args.minutes, args.max_minutes)
@@ -185,6 +202,21 @@ def main(
     if not any(counts["raw_messages"] for counts in venues.values()):
         print(f"::error::{label}: no venue delivered any message")
         return 1
+    return 0
+
+
+def _resolve(argv: Sequence[str], now: datetime) -> int:
+    parser = argparse.ArgumentParser(description="Print the outputs of a capture run.")
+    parser.add_argument("--segments", required=True)
+    parser.add_argument("--minutes", type=lambda text: _positive(text) if text else None)
+    parser.add_argument("--publish", required=True, choices=("true", "false"))
+    args = parser.parse_args(argv)
+    minutes: float | None = args.minutes
+    # The budget does not influence the date.
+    print(f"date={plan(now, 1, None, minutes, 1).date}")
+    print(f"segments={clamp_segments(args.segments)}")
+    print(f"minutes={'' if minutes is None else format(minutes, 'g')}")
+    print(f"publish={args.publish}")
     return 0
 
 
