@@ -97,6 +97,12 @@ To size a full day, the five-minute probe was repeated 69 times (5 h 45 min,
 with a 4.5 GB memory peak (2.1 GB for one hour of data, 3.3 GB for three). The
 runners have 16 GB.
 
+Most of that growth came from the QA queries, which now read one venue at a
+time. On a synthetic 23-hour day (205 million rows, three venues, tiled from the
+recorded fixtures) QA peaked at 4.6 GB in 83 s on a 2-core Linux machine with
+8 GB, where the earlier query ran out of memory. Compaction works hour by hour
+and stayed at 2.7 GB.
+
 The gap covers closing the files, uploading the artifact and starting the next
 job. A full segment uploads far more, and a busy runner queue adds waiting time,
 so expect longer gaps on real days.
@@ -186,7 +192,7 @@ gh run rerun <run-id> --failed       # within 3 days, while the segments exist
 - **GitHub disables schedules in public repositories after 60 days** without
   repository activity. They must then be enabled again by hand.
 - **Full-length days are untested** on a runner: the sizes above come from
-  minutes of capture and one simulation on a Mac. Memory grows with the hours
-  captured, and a day of two to four full segments has not been measured.
+  minutes of capture and from simulations. A day of two to four full segments
+  has only been simulated.
 - **Replacing an existing `published` commit** has been tested against local
   repositories, not yet on GitHub.

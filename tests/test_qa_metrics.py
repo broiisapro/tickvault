@@ -624,3 +624,23 @@ def test_cross_midnight_resync_does_not_explain_another_symbol(tmp_path: Path) -
     (row,) = compute_qa(tmp_path, DAY)
     assert row.symbol == "BTC-USD"
     assert row.unexplained == 1
+
+
+def test_venues_are_aggregated_independently(tmp_path: Path) -> None:
+    """Equal connection ids and sequences in two venues stay separate messages."""
+    for venue, lags in (("coinbase", (10, 20)), ("kraken", (1, 3))):
+        _write(tmp_path, "trades", [_trade(venue=venue, ts_ns=_ts(second=1), lag_ms=lags[0])])
+        _write(
+            tmp_path,
+            "book_deltas",
+            [_delta(venue=venue, ts_ns=_ts(second=2), lag_ms=lags[1], ingest_seq=1)],
+        )
+    _write(tmp_path, "events", [_event("reconnect", venue="bitfinex")])
+
+    bitfinex, coinbase, kraken = compute_qa(tmp_path, DAY)
+
+    assert (bitfinex.venue, bitfinex.messages, bitfinex.trades) == ("bitfinex", 1, 0)
+    assert (coinbase.messages, coinbase.trades, coinbase.book_deltas) == (2, 1, 1)
+    assert (kraken.messages, kraken.trades, kraken.book_deltas) == (2, 1, 1)
+    assert (coinbase.lag_p50_ms, coinbase.lag_p99_ms) == (15.0, 19.9)
+    assert (kraken.lag_p50_ms, kraken.lag_p99_ms) == (2.0, 2.98)
