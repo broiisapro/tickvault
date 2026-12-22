@@ -25,9 +25,30 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Check for published branch
+        id: published
+        run: |
+          if git ls-remote --exit-code --heads origin published > /dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Fetch published site-data
+        if: steps.published.outputs.exists == 'true'
+        run: |
+          mkdir -p site-data
+          git fetch --depth=1 origin published
+          git archive FETCH_HEAD | tar -x -C site-data
       - uses: astral-sh/setup-uv@v10.3.0
       - run: uv sync --frozen --no-default-groups
-      - run: uv run --no-sync python scripts/build_qa_site.py --data dashboard/sample --out site
+      - name: Build site from published site-data
+        if: steps.published.outputs.exists == 'true'
+        run: uv run --no-sync python scripts/build_qa_site.py --site-data site-data --out site
+      - name: Build site from bundled sample (fallback)
+        if: steps.published.outputs.exists != 'true'
+        run: uv run --no-sync python scripts/build_qa_site.py --data dashboard/sample --out site
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
