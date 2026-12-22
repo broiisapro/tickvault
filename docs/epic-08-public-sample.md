@@ -14,7 +14,9 @@ metadata to prove that the files downloaded are the files that were written
 `scripts/build_public_sample.py` cuts **one symbol and one UTC hour** out of a
 data root's normalized layer, from every venue that has rows for it. The daily
 publisher asks for `BTC-USD` and lets the builder pick the hour with the most
-rows (the earliest one on a tie). The result is a small data root of its own:
+rows (the earliest one on a tie). If that hour is larger than 16 MiB, it keeps
+only the first 30, 15, 10 or 5 minutes, the longest that fits, cut between
+messages on receive time. The result is a small data root of its own:
 
 ```
 samples/<date>/
@@ -31,7 +33,8 @@ samples/<date>/
   count, byte size and SHA-256, plus the totals.
 - `SHA256SUMS` covers every file in the sample except itself, in the format
   `sha256sum -c` reads.
-- `sample.json` records the date, hour, symbol, venues and rows per table. Its
+- `sample.json` records the date, hour, `minutes` (60 without a cut), symbol,
+  venues and rows per table. Its
   `source` field summarises the day's QA report when one exists under
   `<data>/reports/`.
 
@@ -43,7 +46,8 @@ captures are not part of a sample.
 
 | Limit | Value | What happens above it |
 |---|---|---|
-| One sample (`--max-mb` of the builder) | 50 MiB | the build is refused, and the daily publisher then fails the day |
+| One day's sample (`--sample-max-mb` of `publish_daily.py`) | 16 MiB | the hour is cut to 30, 15, 10 or 5 minutes; if 5 minutes do not fit, the day is published with `"sample": null` and a warning |
+| A sample built by hand (`--max-mb` of the builder) | 50 MiB | the build is refused (`--minutes M` shortens it) |
 | The whole published tree (`--max-mb` of `publish_daily.py`) | 500 MiB | the oldest samples are deleted first; reports inside the window are kept |
 | Age (`--keep-days`) | 30 days | reports, samples and history rows older than that are deleted |
 
@@ -79,7 +83,7 @@ repository root:
 $ uv run tickvault replay --input tests/fixtures/coinbase_btc_5m.jsonl.zst --out tv-data
 $ uv run tickvault replay --input tests/fixtures/kraken_btc_5m.jsonl.zst --out tv-data
 $ uv run python scripts/build_public_sample.py --data tv-data --date 2026-10-15 --out tv-sample
-tv-sample: 2026-10-15 hour 11 BTC-USD from 2 venue(s) (coinbase, kraken), 6 file(s), 1702657 bytes (1.62 MiB) within --max-mb 50
+tv-sample: 2026-10-15 hour 11 BTC-USD from 2 venue(s) (coinbase, kraken), 6 file(s), 1702674 bytes (1.62 MiB) within --max-mb 50
 
 $ uv run tickvault verify --manifest tv-sample/manifests/date=2026-10-15/manifest.json
 verify tv-sample/manifests/date=2026-10-15/manifest.json: 6/6 files ok
@@ -102,10 +106,12 @@ $ echo $?
 
 ## Key decisions and reasoning
 
-- **One hour of one symbol, not the whole day.** The five-minute probe recording
-  on a hosted runner (all three venues) gave a 2.56 MiB `BTC-USD` sample, which
-  extrapolates to about 31 MiB per hour. A full day of every table and symbol
-  would not fit a static site.
+- **At most one hour of one symbol, not the whole day.** The five-minute probe
+  recording on a hosted runner (all three venues) gave a 2.56 MiB `BTC-USD`
+  sample, which extrapolates to about 31 MiB per hour. A full day of every table
+  and symbol would not fit a static site.
+- **16 MiB per day.** Thirty samples of that size fit the 500 MiB tree, and a
+  busy market shortens the sample instead of stopping the day's publish.
 - **An orphan `published` branch with a single commit.** The published tree is
   force-pushed as one commit, so old samples do not accumulate in the
   repository's history, and `main` stays protected: nothing publishes to it.
@@ -127,7 +133,7 @@ $ echo $?
   `null`.
 - The data root layout above is what `tickvault verify`, `tickvault sql` and
   `tickvault qa` already read; a downloaded sample needs no conversion.
-- `build_sample(data=…, date=…, out=…, symbol=…, hour=…, max_mb=…)` in
+- `build_sample(data=…, date=…, out=…, symbol=…, hour=…, max_mb=…, minutes=…)` in
   `scripts/build_public_sample.py` is the builder the publisher calls;
   `verify_remote(manifest)` in `tickvault/verify.py` is the checker.
 
@@ -140,15 +146,10 @@ $ echo $?
 
 ## Known limitations
 
-- **One symbol, one hour.** `ETH-USD` and the other hours are recorded but not
-  published, and the raw layer is never published.
-- **A large hour can fail the whole day.** The busiest hour is chosen and the
-  sample is refused above 50 MiB. At the probe's rate that hour is about
-  31 MiB, so a market roughly 1.6 times busier would stop that day's publish,
-  reports included, instead of trimming the sample.
-- **Fewer than 30 samples may be kept.** Reports are kept for 30 days, but
-  samples of about 31 MiB would fill 500 MiB after roughly 16 days, after which
-  the oldest samples are removed early.
+- **One symbol, at most one hour.** `ETH-USD` and the other hours are recorded
+  but not published, and the raw layer is never published.
+- **Busy days give short samples.** At the probe's rate a full hour is about
+  31 MiB, so a day like that publishes 30 minutes or less.
 - **A remote check cannot see extra files.** `verify` downloads only what the
   manifest lists. A local check also reports unlisted Parquet files.
 - **The checksums prove consistency, not origin.** Manifest and files come from

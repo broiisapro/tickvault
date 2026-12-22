@@ -166,7 +166,7 @@ There is no server. Live data is captured by scheduled daily capture on GitHub's
 - **The `published` branch.** That tree is force-pushed as one commit on an orphan branch with `scripts/push_site_data.sh`, using the workflow's built-in token; `main` is never written. The job then starts `pages.yml`, because a push made with that token starts no other workflow.
 - **Site.** `scripts/build_qa_site.py --site-data` builds the latest day, a 30-day history with each venue's share of the day, one page per day and the sample downloads. Without a `published` branch it builds from `dashboard/sample/` as before.
 - **Freshness check.** `freshness.yml` runs daily and fails when the published `latest.json` is older than 36 hours, has unexplained anomalies or has a non-zero exit code.
-- **Public sample and verify.** One symbol and one hour per day with a manifest and `SHA256SUMS`; `tickvault verify --manifest <url>` checks it against the live site.
+- **Public sample and verify.** One symbol and up to one hour per day, at most 16 MiB (a larger hour is cut to its first 30, 15, 10 or 5 minutes, and size never fails a day), with a manifest and `SHA256SUMS`; `tickvault verify --manifest <url>` checks it against the live site.
 - **`consume --max-gb`.** The writer has the same disk guard as `ingest`: it stops cleanly when the data root's starting size plus the bytes it wrote exceeds the limit, and exits with code 3. A buffered ingester writes nothing locally and says so if given `--max-gb`.
 
 Details: `docs/epic-07-scheduled-capture.md` and `docs/epic-08-public-sample.md`.
