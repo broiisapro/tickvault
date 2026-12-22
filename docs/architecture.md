@@ -1,10 +1,10 @@
 # TickVault architecture
 
-Status: Phase 2 release (v1.1.0).
+Status: Phase 3 (scheduled daily capture and publishing).
 
 ## 1. What it is
 
-TickVault streams level-2 order books and trades from Coinbase and Kraken public websockets, stores every received message immutably (raw layer), and turns it into hourly-partitioned Parquet (normalized layer) queryable with DuckDB. Correctness is the point: sequence-gap detection with resync, Kraken CRC32 book checksums on every update, book invariants, deterministic replay, and a QA report that explains every anomaly.
+TickVault streams level-2 order books and trades from Coinbase, Kraken and Bitfinex public websockets, stores every received message immutably (raw layer), and turns it into hourly-partitioned Parquet (normalized layer) queryable with DuckDB. Correctness is the point: sequence-gap detection with resync, Kraken and Bitfinex CRC32 book checksums on every update, book invariants, deterministic replay, and a QA report that explains every anomaly.
 
 ## 2. Verified venue facts (checked live on 2026-10-14/15 UTC)
 
@@ -154,4 +154,19 @@ Only one agent per wave may change `pyproject.toml`/`uv.lock`.
 - **Features table.** `tickvault features` (and the Dagster `features` asset) writes 1-second and 1-minute bars to `<root>/features/resolution=<r>/venue=<v>/date=<d>/part-<symbol>.parquet`: mid, spread, top-5 depth imbalance, trades, volume, signed volume, VWAP, realized volatility. A bar `[start, end)` uses only rows with exchange time strictly before `end`; a lookahead test deletes all data after a cutoff and checks every earlier bar is unchanged. Derived values are float64; `features` is not one of the four normalized tables. DuckDB exposes a `features` view when the tree exists. Details: `docs/epic-04-features.md`.
 - **Optional buffer between ingestion and writing.** With `ingest --buffer HOST:PORT` the ingester publishes every raw envelope (the exact raw-layer bytes) to a Kafka-API topic (`tickvault.raw`, one partition) and `tickvault consume` writes it: raw first, then the unchanged normalizer → processor → Parquet path. Offsets are committed only after the raw writer flushed; delivery is at-least-once, the writer skips records it already wrote, and the raw reader skips exact duplicate lines, so a replay after a writer crash equals a replay of the same messages written once. A restarted writer asks the ingester for fresh snapshots over `tickvault.control`. Without `--buffer`, ingestion is exactly the Phase 1 path. Redpanda runs under the Compose profile `buffer`.
 - **Metrics.** `--metrics-port` serves Prometheus metrics (`tickvault_messages_total`, `rows_total`, `events_total`, `book_live`, `last_message_age_seconds`, `raw_bytes_total`, `normalize_errors_total`, writer `buffer_consumed_total` and `buffer_lag_messages`). The Compose profile `metrics` adds Prometheus and a provisioned Grafana dashboard. Details: `docs/epic-06-buffer-metrics.md`.
-- **Published samples.** `scripts/build_public_sample.py` cuts one symbol and one hour of a day into a size-capped tree with a manifest and `SHA256SUMS`; `tickvault verify --manifest <path|url>` checks a published sample against its manifest (size, SHA-256, Parquet row counts). Publishing itself is Phase 3.
+- **Published samples.** `scripts/build_public_sample.py` cuts one symbol and one hour of a day into a size-capped tree with a manifest and `SHA256SUMS`; `tickvault verify --manifest <path|url>` checks a published sample against its manifest (size, SHA-256, Parquet row counts). The daily publisher that uses them is described in §15.
+
+## 15. Amendments for Phase 3
+
+There is no server. Live data is captured by scheduled daily capture on GitHub's hosted `ubuntu-24.04-arm` runners, so each published day covers only part of the UTC day.
+
+- **Capture segments.** `.github/workflows/capture.yml` starts at 23:47 UTC (or by hand) and records the next UTC day in one to four jobs run back to back. Each job runs `scripts/capture_segment.py`, which runs `tickvault ingest` for at most 345 minutes, never past 23:59:30 UTC, and uploads the data and a `meta.json` as an artifact kept for 3 days. The time between two segments is not recorded. The schedule does nothing unless the repository variable `TICKVAULT_LIVE` is `on`.
+- **Merge.** `scripts/merge_segments.py` joins the segments of one date into one data root. The same path in two segments is accepted only when the bytes are identical.
+- **Daily publishing.** `scripts/publish_daily.py` compacts the date, runs QA, builds the public sample, and updates the reports, `history.json` and `latest.json`, keeping 30 days within 500 MiB. Unexplained anomalies are published, not hidden.
+- **The `published` branch.** That tree is force-pushed as one commit on an orphan branch with `scripts/push_site_data.sh`, using the workflow's built-in token; `main` is never written. The job then starts `pages.yml`, because a push made with that token starts no other workflow.
+- **Site.** `scripts/build_qa_site.py --site-data` builds the latest day, a 30-day history with each venue's share of the day, one page per day and the sample downloads. Without a `published` branch it builds from `dashboard/sample/` as before.
+- **Freshness check.** `freshness.yml` runs daily and fails when the published `latest.json` is older than 36 hours, has unexplained anomalies or has a non-zero exit code.
+- **Public sample and verify.** One symbol and one hour per day with a manifest and `SHA256SUMS`; `tickvault verify --manifest <url>` checks it against the live site.
+- **`consume --max-gb`.** The writer has the same disk guard as `ingest`: it stops cleanly when the data root's starting size plus the bytes it wrote exceeds the limit, and exits with code 3. A buffered ingester writes nothing locally and says so if given `--max-gb`.
+
+Details: `docs/epic-07-scheduled-capture.md` and `docs/epic-08-public-sample.md`.
