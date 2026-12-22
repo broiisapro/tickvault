@@ -194,6 +194,7 @@ def _assert_links_resolve(html_path: Path) -> None:
         assert parsed.scheme not in {"http", "https"} or reference.startswith(
             (build_qa_site.REPOSITORY_URL, build_qa_site.PAGES_URL)
         )
+        assert not reference.startswith("/"), f"root-relative link {reference!r} in {html_path}"
         if parsed.scheme in {"http", "https", "mailto"} or not parsed.path:
             continue
         target = (html_path.parent / unquote(parsed.path)).resolve()
@@ -268,7 +269,7 @@ def test_site_data_builds_pages_charts_samples_and_resolving_links(tmp_path: Pat
     assert f"samples/{dates[0]}/" not in samples_index
     for day in dates[1:]:
         command = (
-            "tickvault verify --manifest https://broiisapro.github.io/tickvault/"
+            "tickvault verify --manifest https://tickvault.mokshsiruvani.com/"
             f"samples/{day}/manifests/date={day}/manifest.json"
         )
         assert command in samples_index

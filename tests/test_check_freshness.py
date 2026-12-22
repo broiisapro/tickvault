@@ -193,6 +193,6 @@ def test_freshness_workflow_schedule_guard_and_script_call() -> None:
     assert len(run_blocks) == 1
     run = " ".join(run_blocks[0].split())
     assert "python3 scripts/check_freshness.py" in run
-    assert "--url https://broiisapro.github.io/tickvault/latest.json" in run
+    assert "--url https://tickvault.mokshsiruvani.com/latest.json" in run
     assert "--max-age-hours 36" in run
     assert "${{" not in run_blocks[0]
