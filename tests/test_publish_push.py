@@ -1,4 +1,4 @@
-"""Tests for ``scripts/push_site_data.sh`` (issue #161; CONTRACTS C2).
+"""Tests for ``scripts/push_site_data.sh`` (issue #161).
 
 Every test runs the real script against a local bare repository (the
 ``TICKVAULT_PUBLISH_REMOTE`` override) with a throwaway ``HOME`` whose

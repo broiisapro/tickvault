@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Push a site-data tree as one single-commit published branch (CONTRACTS C2).
+# Push a site-data tree as one single-commit published branch.
 #
 # Usage:
 #   scripts/push_site_data.sh --site-data DIR [--branch published]

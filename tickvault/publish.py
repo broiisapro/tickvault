@@ -1,7 +1,7 @@
 """Publish one captured UTC day of TickVault data as a static site-data tree.
 
-The daily publisher implements CONTRACTS C2. :func:`publish_day` runs the
-seven steps of the contract for one UTC date:
+The site-data layout is described in ``docs/epic-07-scheduled-capture.md``.
+:func:`publish_day` runs seven steps for one UTC date:
 
 1. compact the date's normalized partitions (``storage.compact.compact``);
 2. run QA for the date and write ``<data>/reports/qa-<date>.{json,md}``;
@@ -634,7 +634,7 @@ def publish_day(
 ) -> PublishResult:
     """Publish ``date`` from ``data_root`` into the site-data tree ``site_data``.
 
-    Follows CONTRACTS C2 step by step. Raises :class:`PublishUsageError` for a
+    Runs the steps listed in the module docstring. Raises :class:`PublishUsageError` for a
     bad argument and :class:`PublishError` for a processing failure. A day
     whose QA report has unexplained anomalies or a missing book still
     publishes; those counts are reported in the result and the JSON files.

@@ -1,4 +1,4 @@
-"""Structural tests for ``.github/workflows/capture.yml`` (CONTRACTS C1)."""
+"""Structural tests for ``.github/workflows/capture.yml``."""
 
 from __future__ import annotations
 
