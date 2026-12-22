@@ -11,7 +11,7 @@ on:
         type: number
         default: 1
       minutes:
-        description: Minutes per segment, from now (empty records the full window)
+        description: Probe - minutes per segment (empty records up to 5 h 45 min each)
         type: string
         default: ""
       publish:

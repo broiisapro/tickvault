@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
 """Record one segment of a UTC day with ``tickvault ingest`` and describe it.
 
-A capture day has up to four segments; segment *k* covers the UTC window
-``[6(k-1):00, 6k:00)`` of the target date::
+A capture day has up to four segments, recorded back to back by consecutive jobs::
 
     uv run python scripts/capture_segment.py \\
         --segment 1 --data capture/data --meta capture/meta.json
 
 The target date is ``--date``, else the current UTC date, except that a start at
 or after 23:30 UTC targets the next day (the daily schedule fires shortly before
-midnight). Recording starts when the window opens, or at once when it is already
-open, and stops at the earlier of 30 seconds before the window's end and
-``--max-minutes`` after this script started, so it never crosses midnight.
+midnight). Recording starts at 00:00 UTC of that date, or at once when the day has
+already begun, and stops at the earlier of 30 seconds before the day's end and
+``--max-minutes`` after this script started, so it never crosses midnight. The
+segment number only labels the recording; it does not decide when it starts.
 
-``--minutes M`` is a probe: the window is ignored and M minutes are recorded from
-now, stopping 30 seconds before midnight. A probe always belongs to the current
-UTC date, because that is the day its data belongs to; asked for another date it
-records nothing.
+``--minutes M`` is a probe: M minutes are recorded from now, stopping 30 seconds
+before midnight. A probe always belongs to the current UTC date, because that is
+the day its data belongs to; asked for another date it records nothing.
 
 If less than a minute would remain, nothing is recorded and the meta file says
 ``"skipped": true``. Otherwise ``--meta`` receives::
@@ -59,7 +58,7 @@ import zstandard as zstd
 from tickvault.venues import venue_names
 
 SEGMENTS = 4
-SEGMENT_LENGTH = timedelta(hours=24 // SEGMENTS)
+DAY = timedelta(days=1)
 END_MARGIN = timedelta(seconds=30)
 MINIMUM_RECORDING = timedelta(seconds=60)
 NEXT_DAY_FROM = timedelta(hours=23, minutes=30)
@@ -88,7 +87,6 @@ class Plan:
 
 def plan(
     now: datetime,
-    segment: int,
     date: date | None,
     minutes: float | None,
     max_minutes: float,
@@ -98,19 +96,18 @@ def plan(
     if minutes is not None:
         day = today if date is None else _midnight(date)
         start = now
-        stop = min(now + timedelta(minutes=minutes), day + timedelta(days=1) - END_MARGIN)
+        stop = min(now + timedelta(minutes=minutes), day + DAY - END_MARGIN)
         if day != today:
             return Plan(day.date(), now, now, skipped=True)
     else:
         if date is not None:
             day = _midnight(date)
         elif now - today >= NEXT_DAY_FROM:
-            day = today + timedelta(days=1)
+            day = today + DAY
         else:
             day = today
-        opens = day + (segment - 1) * SEGMENT_LENGTH
-        start = max(now, opens)
-        stop = opens + SEGMENT_LENGTH - END_MARGIN
+        start = max(now, day)
+        stop = day + DAY - END_MARGIN
     stop = min(stop, now + timedelta(minutes=max_minutes))
     return Plan(day.date(), start, stop, skipped=stop - start < MINIMUM_RECORDING)
 
@@ -157,7 +154,7 @@ def main(
         return _resolve(argv[1:], now())
     began = now()
     args = _parse_args(argv)
-    target = plan(began, args.segment, args.date, args.minutes, args.max_minutes)
+    target = plan(began, args.date, args.minutes, args.max_minutes)
     label = f"segment {args.segment} of {target.date}"
 
     if target.skipped:
@@ -213,7 +210,7 @@ def _resolve(argv: Sequence[str], now: datetime) -> int:
     args = parser.parse_args(argv)
     minutes: float | None = args.minutes
     # The budget does not influence the date.
-    print(f"date={plan(now, 1, None, minutes, 1).date}")
+    print(f"date={plan(now, None, minutes, 1).date}")
     print(f"segments={clamp_segments(args.segments)}")
     print(f"minutes={'' if minutes is None else format(minutes, 'g')}")
     print(f"publish={args.publish}")

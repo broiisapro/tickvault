@@ -34,39 +34,37 @@ def ns(moment: datetime) -> int:
     return int(moment.timestamp()) * 1_000_000_000
 
 
-# --- the window rule -----------------------------------------------------------------
+# --- when a segment records -----------------------------------------------------------
 
 
-def test_start_before_the_window_waits_for_it() -> None:
-    result = plan(at(5, 50), 2, None, None, 345)
-    assert (result.date, result.start, result.skipped) == (DAY, at(6), False)
-    # The budget counts from the script's start, not from the window's.
-    assert result.stop == at(5, 50) + timedelta(minutes=345)
-
-
-def test_start_inside_the_window_begins_at_once_and_stops_before_its_end() -> None:
-    result = plan(at(7, 15), 2, None, None, 345)
-    assert (result.start, result.stop) == (at(7, 15), at(11, 59, 30))
+def test_scheduled_start_before_midnight_waits_for_the_next_day() -> None:
+    result = plan(at(23, 47), None, None, 345)
+    assert (result.date, result.start) == (date(2026, 12, 23), at(0, day=23))
+    # The budget counts from the script's start, not from midnight.
+    assert result.stop == at(5, 32, day=23)
     assert result.skipped is False
 
 
-def test_start_after_the_window_is_skipped() -> None:
-    result = plan(at(12, 0), 2, None, None, 345)
-    assert result.skipped is True
+def test_a_later_start_records_at_once_for_the_whole_budget() -> None:
+    # The next job of the day: no waiting, whatever the hour.
+    result = plan(at(5, 38), DAY, None, 345)
+    assert (result.date, result.start, result.stop) == (DAY, at(5, 38), at(11, 23))
+    assert result.skipped is False
 
 
-@pytest.mark.parametrize("segment", [1, 2, 3, 4])
-def test_each_segment_covers_its_quarter_of_the_day(segment: int) -> None:
-    opening = datetime(2026, 12, 22, 6 * (segment - 1), tzinfo=UTC)
-    result = plan(opening, segment, None, None, 1000)
-    assert result.start == opening
-    assert result.stop == opening + timedelta(hours=6, seconds=-30)
+@pytest.mark.parametrize("budget", [345, 10_000])
+def test_never_past_midnight(budget: float) -> None:
+    assert plan(at(18, 30), None, None, budget).stop == at(23, 59, 30)
 
 
-def test_scheduled_start_before_midnight_targets_the_next_day() -> None:
-    result = plan(at(23, 47), 1, None, None, 345)
-    assert (result.date, result.start) == (date(2026, 12, 23), at(0, day=23))
-    assert result.stop == at(5, 32, day=23)
+def test_four_segments_in_a_row_cover_the_day() -> None:
+    now, recorded = at(23, 47, day=21), timedelta()
+    for _ in range(4):
+        result = plan(now, DAY, None, 345)
+        assert (result.date, result.skipped) == (DAY, False)
+        recorded += result.stop - result.start
+        now = result.stop + timedelta(minutes=4)
+    assert recorded > timedelta(hours=22, minutes=30)
 
 
 @pytest.mark.parametrize(
@@ -74,53 +72,48 @@ def test_scheduled_start_before_midnight_targets_the_next_day() -> None:
     [(at(23, 29, 59), DAY), (at(23, 30), date(2026, 12, 23)), (at(0, 20), DAY)],
 )
 def test_default_date_switches_at_2330(now: datetime, expected: date) -> None:
-    assert plan(now, 1, None, None, 345).date == expected
+    assert plan(now, None, None, 345).date == expected
 
 
 def test_explicit_date_wins_over_the_clock() -> None:
-    result = plan(at(23, 47), 4, DAY, None, 345)
+    result = plan(at(23, 47), DAY, None, 345)
     assert (result.date, result.start, result.stop) == (DAY, at(23, 47), at(23, 59, 30))
 
 
-def test_budget_shorter_than_the_window() -> None:
-    result = plan(at(6), 2, None, None, 10)
-    assert (result.start, result.stop) == (at(6), at(6, 10))
+def test_a_day_that_is_over_is_skipped() -> None:
+    assert plan(at(0, 1), date(2026, 12, 21), None, 345).skipped is True
 
 
-def test_budget_spent_before_the_window_opens_is_skipped() -> None:
+def test_budget_spent_before_the_day_begins_is_skipped() -> None:
     # Never sleep for hours only to have no time left to record.
-    assert plan(at(5), 2, None, None, 60).skipped is True
+    assert plan(at(20), date(2026, 12, 23), None, 60).skipped is True
 
 
 @pytest.mark.parametrize(("second", "skipped"), [(30, False), (31, True)])
 def test_less_than_a_minute_left_is_skipped(second: int, skipped: bool) -> None:
-    assert plan(at(11, 58, second), 2, None, None, 345).skipped is skipped
+    assert plan(at(23, 58, second), DAY, None, 345).skipped is skipped
 
 
-def test_last_segment_never_crosses_midnight() -> None:
-    assert plan(at(18), 4, None, None, 1000).stop == at(23, 59, 30)
-
-
-def test_probe_ignores_the_window() -> None:
-    result = plan(at(14, 3), 1, None, 5, 345)
+def test_probe_records_from_now() -> None:
+    result = plan(at(14, 3), None, 5, 345)
     assert (result.date, result.start, result.stop) == (DAY, at(14, 3), at(14, 8))
 
 
 def test_probe_stops_before_midnight_and_keeps_the_current_date() -> None:
-    result = plan(at(23, 57), 1, None, 10, 345)
+    result = plan(at(23, 57), None, 10, 345)
     assert (result.date, result.stop, result.skipped) == (DAY, at(23, 59, 30), False)
 
 
 def test_probe_too_close_to_midnight_is_skipped() -> None:
-    assert plan(at(23, 58, 31), 1, None, 5, 345).skipped is True
+    assert plan(at(23, 58, 31), None, 5, 345).skipped is True
 
 
 def test_probe_for_a_day_that_is_not_today_is_skipped() -> None:
-    assert plan(at(0, 5), 2, date(2026, 12, 21), 5, 345).skipped is True
+    assert plan(at(0, 5), date(2026, 12, 21), 5, 345).skipped is True
 
 
 def test_probe_respects_the_budget() -> None:
-    assert plan(at(1), 1, None, 500, 345).stop == at(6, 45)
+    assert plan(at(1), None, 500, 345).stop == at(6, 45)
 
 
 # --- the recorder --------------------------------------------------------------------
@@ -224,7 +217,7 @@ def test_meta_describes_the_recording(tmp_path: Path) -> None:
 
 
 def test_time_lost_after_planning_shortens_the_recording(tmp_path: Path) -> None:
-    clock = FakeClock(at(5, 50))
+    clock = FakeClock(at(23, 50, day=21))
     oversleep = 100.0
 
     def sleep(seconds: float) -> None:
@@ -273,8 +266,8 @@ def test_failed_ingest_with_data_is_kept_and_reported(
 
 
 def test_skipped_segment_records_nothing(tmp_path: Path) -> None:
-    clock = FakeClock(at(5, 59))
-    code, meta, calls = record(tmp_path, clock, {"kraken": 1})
+    clock = FakeClock(at(23, 59))
+    code, meta, calls = record(tmp_path, clock, {"kraken": 1}, "--date", "2026-12-22")
     assert (code, meta["skipped"], calls, clock.slept) == (0, True, [], [])
     assert meta["ingest_exit_code"] is None
     assert meta["data_bytes"] == 0
