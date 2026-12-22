@@ -61,7 +61,7 @@ publishes its report with `"sample": null` in `latest.json`.
 
 ```bash
 uv run tickvault verify \
-  --manifest https://broiisapro.github.io/tickvault/samples/<date>/manifests/date=<date>/manifest.json
+  --manifest https://tickvault.mokshsiruvani.com/samples/<date>/manifests/date=<date>/manifest.json
 ```
 
 The argument is a local path or an `http(s)` URL. The data root is that location

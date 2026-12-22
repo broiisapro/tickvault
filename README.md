@@ -7,7 +7,7 @@ Production-grade crypto market-data pipeline: L2 + trades from Coinbase, Kraken 
 
 TickVault streams level-2 order books and trades from Coinbase, Kraken and Bitfinex, stores every raw message immutably, and turns it into partitioned Parquet you can query with DuckDB. Correctness is the point: it detects sequence gaps and resyncs, validates the CRC32 book checksums published by Kraken and Bitfinex, checks book invariants, and publishes a daily QA report. A derived table of 1-second and 1-minute bars uses only data from before each bar's close, and a lookahead test proves it; an optional Kafka-compatible buffer separates ingestion from writing without losing a message when the writer crashes. A replay of the same raw data always produces byte-identical tables.
 
-**Live dashboard:** https://tickvault.streamlit.app (bundled 30-minute sample; may take a few seconds to wake) · **QA report:** https://broiisapro.github.io/tickvault/ · **History:** https://broiisapro.github.io/tickvault/history.html · **Samples:** https://broiisapro.github.io/tickvault/samples/index.html
+**Live dashboard:** https://tickvault.streamlit.app (bundled 30-minute sample; may take a few seconds to wake) · **QA report:** https://tickvault.mokshsiruvani.com/ · **History:** https://tickvault.mokshsiruvani.com/history.html · **Samples:** https://tickvault.mokshsiruvani.com/samples/index.html
 
 ![TickVault dashboard during live ingestion](docs/media/dashboard-live.gif)
 
@@ -63,12 +63,12 @@ The live path writes every venue frame to the raw layer before parsing it, then 
 
 ## Scheduled capture and published samples
 
-There is no server. TickVault uses scheduled daily capture on GitHub's free hosted runners: one to four back-to-back jobs record `BTC-USD` and `ETH-USD` from all three venues. A day with the default single segment records at most 5 h 45 min, about 24% of the day; four segments reach about 23 h, with data lost at each hand-off. The [history page](https://broiisapro.github.io/tickvault/history.html) shows the measured share of every published day. The first one, 2026-12-22, came from a short manual test run and covers 21 minutes, 1.5% of the day, with 0 unexplained anomalies.
+There is no server. TickVault uses scheduled daily capture on GitHub's free hosted runners: one to four back-to-back jobs record `BTC-USD` and `ETH-USD` from all three venues. A day with the default single segment records at most 5 h 45 min, about 24% of the day; four segments reach about 23 h, with data lost at each hand-off. The [history page](https://tickvault.mokshsiruvani.com/history.html) shows the measured share of every published day. The first one, 2026-12-22, came from a short manual test run and covers 21 minutes, 1.5% of the day, with 0 unexplained anomalies.
 
-Each published day has a sample: one hour of `BTC-USD` as Parquet, listed with its checksums on the [samples page](https://broiisapro.github.io/tickvault/samples/index.html). To check one, with `<date>` replaced by a listed day:
+Each published day has a sample: one hour of `BTC-USD` as Parquet, listed with its checksums on the [samples page](https://tickvault.mokshsiruvani.com/samples/index.html). To check one, with `<date>` replaced by a listed day:
 
 ```bash
-uv run tickvault verify --manifest https://broiisapro.github.io/tickvault/samples/<date>/manifests/date=<date>/manifest.json
+uv run tickvault verify --manifest https://tickvault.mokshsiruvani.com/samples/<date>/manifests/date=<date>/manifest.json
 ```
 
 See [scheduled capture](docs/epic-07-scheduled-capture.md) and [the public sample](docs/epic-08-public-sample.md).
