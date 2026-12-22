@@ -655,10 +655,10 @@ protocol, the pipeline and the Phase 1 path were not changed.
 - **The lag gauge is a backlog, not a delivery deadline.** It reports records
   waiting now; a writer that is down shows no value at all (the process is not
   serving metrics), and the ingester has no backpressure signal from it.
-- **`--max-gb` does not apply in buffered mode.** The ingester writes nothing
-  locally, and the writer has no equivalent disk guard (`tickvault consume`
-  accepts no `--max-gb`), so a long buffered demo is bounded only by the
-  volume's free space. The ingester logs that the limit does not apply.
+- **In buffered mode only the writer guards the disk.** The ingester writes
+  nothing locally, so `ingest --max-gb` has no effect there and the ingester logs
+  that. Pass `--max-gb` to `tickvault consume` to stop the writer; without it a
+  long buffered demo is bounded only by the volume's free space.
 - **At-least-once, not exactly-once.** Duplicates are expected after a crash
   and are removed on the read side; there is no transaction or idempotent
   producer key that would make the broker itself deduplicate.

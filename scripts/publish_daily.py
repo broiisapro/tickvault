@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish one captured UTC day as the static site-data tree (CONTRACTS C2).
+"""Publish one captured UTC day as the static site-data tree.
 
 Usage::
 

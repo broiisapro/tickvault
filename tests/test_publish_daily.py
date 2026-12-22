@@ -1,4 +1,4 @@
-"""Tests for the daily publisher (issue #159; CONTRACTS C2).
+"""Tests for the daily publisher (issue #159).
 
 The input tree is the recorded Coinbase and Kraken five-minute fixtures
 written into a realistic raw tree and replayed through the real pipeline into
