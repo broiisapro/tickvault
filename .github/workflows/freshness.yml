@@ -1,0 +1,22 @@
+name: Freshness
+
+on:
+  schedule:
+    - cron: "41 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  freshness:
+    name: freshness
+    if: vars.TICKVAULT_LIVE == 'on'
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check published QA report freshness
+        run: >-
+          python3 scripts/check_freshness.py
+          --url https://broiisapro.github.io/tickvault/latest.json
+          --max-age-hours 36
