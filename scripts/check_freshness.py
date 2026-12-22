@@ -19,7 +19,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-LATEST_URL = "https://broiisapro.github.io/tickvault/latest.json"
+LATEST_URL = "https://tickvault.mokshsiruvani.com/latest.json"
 MAX_AGE_HOURS = 36.0
 DEFAULT_TIMEOUT = 30.0
 

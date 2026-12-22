@@ -18,5 +18,5 @@ jobs:
       - name: Check published QA report freshness
         run: >-
           python3 scripts/check_freshness.py
-          --url https://broiisapro.github.io/tickvault/latest.json
+          --url https://tickvault.mokshsiruvani.com/latest.json
           --max-age-hours 36

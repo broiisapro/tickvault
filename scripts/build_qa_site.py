@@ -46,7 +46,7 @@ from tickvault.qa.report import QAReport, exit_code, run_qa, to_json, to_markdow
 REPOSITORY_URL = "https://github.com/broiisapro/tickvault"
 """Where the published site links back to."""
 
-PAGES_URL = "https://broiisapro.github.io/tickvault"
+PAGES_URL = "https://tickvault.mokshsiruvani.com"
 """Public GitHub Pages address used in the sample verification commands."""
 
 _EXPLANATION = (
