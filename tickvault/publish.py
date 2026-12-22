@@ -7,7 +7,10 @@ seven steps of the contract for one UTC date:
 2. run QA for the date and write ``<data>/reports/qa-<date>.{json,md}``;
 3. build the public sample of the date into ``<site-data>/samples/<date>/``
    with :func:`scripts.build_public_sample.build_sample`, skipping it with a
-   printed note when the day has no rows for the symbol;
+   printed note when the day has no rows for the symbol. A sample larger than
+   ``sample_max_mb`` is cut to the first 30, 15, 10 or 5 minutes of its hour,
+   taking the longest that fits; when none fits, the day is published without a
+   sample and a ``::warning::`` line;
 4. copy the two report files into ``<site-data>/reports/``;
 5. update ``<site-data>/history.json`` (one row per published day, ascending);
 6. write ``<site-data>/latest.json``;
@@ -61,6 +64,7 @@ from typing import TypedDict, cast
 
 from scripts.build_public_sample import (
     SampleError,
+    SampleTooLargeError,
     SampleUsageError,
     build_sample,
     has_rows_for_symbol,
@@ -81,7 +85,10 @@ from tickvault.storage.compact import CompactionError, compact
 _NS_PER_MINUTE = 60_000_000_000
 _MINUTES_PER_DAY = 1440
 _MIB = 1024 * 1024
-_SAMPLE_MAX_MB = 50.0
+_DEFAULT_SAMPLE_MAX_MB = 16.0
+"""Thirty samples of this size fit under the default site-data cap."""
+_SAMPLE_CUTS: tuple[int | None, ...] = (None, 30, 15, 10, 5)
+"""Sample lengths in minutes, longest first; ``None`` is the whole hour."""
 _DEFAULT_KEEP_DAYS = 30
 _DEFAULT_MAX_MB = 500.0
 _DEFAULT_SYMBOL = "BTC-USD"
@@ -203,14 +210,14 @@ def _validate_keep_days(keep_days: int) -> None:
         )
 
 
-def _validate_max_mb(max_mb: float) -> float:
+def _validate_max_mb(max_mb: float, option: str = "--max-mb") -> float:
     if (
         isinstance(max_mb, bool)
         or not isinstance(max_mb, (int, float))
         or not math.isfinite(max_mb)
         or max_mb <= 0
     ):
-        raise PublishUsageError("--max-mb must be positive and finite")
+        raise PublishUsageError(f"{option} must be positive and finite")
     return float(max_mb)
 
 
@@ -507,7 +514,7 @@ def _remove_path(path: Path) -> None:
 
 
 def _build_sample_into(
-    data_root: Path, date: str, site_data: Path, symbol: str
+    data_root: Path, date: str, site_data: Path, symbol: str, max_mb: float
 ) -> str | None:
     """Build ``<site_data>/samples/<date>/`` or skip it with a printed note."""
     samples_root = site_data / _SAMPLES_DIR
@@ -525,26 +532,39 @@ def _build_sample_into(
     samples_root.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f".{date}.", dir=samples_root))
     try:
-        build_sample(
-            data=data_root,
-            date=date,
-            out=staging,
-            symbol=symbol,
-            hour=None,
-            max_mb=_SAMPLE_MAX_MB,
-        )
-        _remove_path(target)
-        staging.replace(target)
+        for minutes in _SAMPLE_CUTS:
+            try:
+                build_sample(
+                    data=data_root,
+                    date=date,
+                    out=staging,
+                    symbol=symbol,
+                    hour=None,
+                    max_mb=max_mb,
+                    minutes=minutes,
+                )
+            except SampleTooLargeError:
+                continue
+            _remove_path(target)
+            staging.replace(target)
+            if minutes is not None:
+                print(
+                    f"publish_daily: sample cut to {minutes} minutes to stay "
+                    f"within {max_mb:g} MiB"
+                )
+            return f"{_SAMPLES_DIR}/{date}/manifests/date={date}/manifest.json"
     except SampleUsageError as exc:
-        shutil.rmtree(staging, ignore_errors=True)
         raise PublishUsageError(str(exc)) from exc
     except SampleError as exc:
-        shutil.rmtree(staging, ignore_errors=True)
         raise PublishError(f"cannot build the public sample for {date}: {exc}") from exc
-    except BaseException:
+    finally:
         shutil.rmtree(staging, ignore_errors=True)
-        raise
-    return f"{_SAMPLES_DIR}/{date}/manifests/date={date}/manifest.json"
+    print(
+        f"::warning::publish_daily: no sample for {date}: {_SAMPLE_CUTS[-1]} minutes "
+        f"of {symbol} exceed {max_mb:g} MiB"
+    )
+    _remove_path(target)
+    return None
 
 
 def _tree_bytes(root: Path) -> int:
@@ -630,6 +650,7 @@ def publish_day(
     keep_days: int = _DEFAULT_KEEP_DAYS,
     max_mb: float = _DEFAULT_MAX_MB,
     symbol: str = _DEFAULT_SYMBOL,
+    sample_max_mb: float = _DEFAULT_SAMPLE_MAX_MB,
     generated_at: str | datetime | None = None,
 ) -> PublishResult:
     """Publish ``date`` from ``data_root`` into the site-data tree ``site_data``.
@@ -643,6 +664,7 @@ def publish_day(
     _validate_keep_days(keep_days)
     checked_max_mb = _validate_max_mb(max_mb)
     chosen_symbol = _validate_symbol(symbol)
+    checked_sample_mb = _validate_max_mb(sample_max_mb, "--sample-max-mb")
     stamp = _format_generated_at(generated_at)
     data_path = Path(data_root)
     if not data_path.is_dir():
@@ -691,7 +713,9 @@ def publish_day(
     )
 
     # 3. build the public sample into site-data/samples/<date>/ (or skip).
-    sample_rel = _build_sample_into(data_path, iso_date, site_path, chosen_symbol)
+    sample_rel = _build_sample_into(
+        data_path, iso_date, site_path, chosen_symbol, checked_sample_mb
+    )
 
     # 4. copy the two report files into site-data/reports/.
     reports_target = site_path / _REPORTS_DIR
