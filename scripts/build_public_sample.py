@@ -38,13 +38,17 @@ The output root then holds:
   own absolute paths are not copied.
 
 Without ``--hour`` the hour with the most rows for the symbol is used, ties
-going to the earliest hour. The build is deterministic (two runs produce
+going to the earliest hour. ``--minutes M`` keeps only the first ``M`` minutes
+of that hour, measured on ``recv_ts_ns`` from the hour's start, or from the
+first sampled message when the recording started inside the hour; the cut falls
+between messages, never inside one. ``sample.json`` records the length as
+``minutes`` (60 without a cut). The build is deterministic (two runs produce
 byte-identical trees) and never writes to ``--data``.
 
 Everything is assembled in a temporary directory next to ``--out`` and moved
 into place only after the size cap was checked after every written file, so a
 refused build leaves no partial sample behind. The exit code is ``2`` for a
-bad invocation (missing data root, malformed date/hour, ``--out`` inside
+bad invocation (missing data root, malformed date/hour/minutes, ``--out`` inside
 ``--data``) and ``1`` for a refusal: the finished sample would exceed
 ``--max-mb``, ``--out`` exists and is not empty, or the day has no rows for the
 symbol.
@@ -63,7 +67,7 @@ import tempfile
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -77,6 +81,8 @@ from tickvault.storage.manifest import write_manifest
 _DEFAULT_SYMBOL = "BTC-USD"
 _DEFAULT_MAX_MB = 50.0
 _MIB = 1024 * 1024
+_NS_PER_MINUTE = 60_000_000_000
+_MINUTES_PER_HOUR = 60
 _ROW_GROUP_SIZE = 65_536
 """Must match ``tickvault.storage.parquet_writer._ROW_GROUP_SIZE``."""
 
@@ -96,6 +102,10 @@ class SampleError(RuntimeError):
     """A refused build: the caller asked for a sample that cannot be produced."""
 
 
+class SampleTooLargeError(SampleError):
+    """The sample would exceed the size cap; a shorter cut may still fit."""
+
+
 class SampleUsageError(ValueError):
     """A malformed invocation; nothing was read or written."""
 
@@ -111,6 +121,7 @@ class SampleBuild:
     rows: dict[str, int]
     files: int
     bytes: int
+    minutes: int = _MINUTES_PER_HOUR
 
     @property
     def payload(self) -> dict[str, object]:
@@ -121,6 +132,7 @@ class SampleBuild:
             "symbol": self.symbol,
             "venues": list(self.venues),
             "rows": dict(sorted(self.rows.items())),
+            "minutes": self.minutes,
         }
 
 
@@ -132,8 +144,13 @@ def build_sample(
     symbol: str = _DEFAULT_SYMBOL,
     hour: str | None = None,
     max_mb: float = _DEFAULT_MAX_MB,
+    minutes: int | None = None,
 ) -> SampleBuild:
     """Build the public sample of ``date`` into ``out``; return what was written.
+
+    ``minutes`` keeps only that many minutes from the start of the hour (see the
+    module docstring); ``None`` keeps the whole hour. A sample over ``max_mb``
+    raises :class:`SampleTooLargeError`.
 
     Raises :class:`SampleUsageError` for a malformed invocation and
     :class:`SampleError` for every refusal (non-empty ``out``, no rows for the
@@ -145,6 +162,8 @@ def build_sample(
     iso_date = _validate_date(date)
     chosen_symbol = _validate_symbol(symbol)
     _validate_max_mb(max_mb)
+    if minutes is not None:
+        _validate_minutes(minutes)
     _validate_data_root(root)
     _validate_separation(root, destination)
     _check_out(destination)
@@ -156,6 +175,11 @@ def build_sample(
         else _pick_hour(root, iso_date, chosen_symbol)
     )
     sources = _partition_files(root, iso_date, chosen_hour, chosen_symbol)
+    end_ns = (
+        _cut_end_ns(sources, iso_date, chosen_hour, chosen_symbol, minutes)
+        if minutes is not None
+        else None
+    )
 
     destination.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(
@@ -172,6 +196,8 @@ def build_sample(
             rows[table_name] = 0
             for venue, paths in sorted(sources[table_name].items()):
                 table = _read_rows(paths, table_name, chosen_symbol)
+                if end_ns is not None:
+                    table = table.filter(pc.less(table["recv_ts_ns"], end_ns))
                 if table.num_rows == 0:
                     continue
                 target = (
@@ -203,6 +229,7 @@ def build_sample(
             rows=rows,
             files=files,
             bytes=0,
+            minutes=minutes if minutes is not None else _MINUTES_PER_HOUR,
         )
         write_manifest(staging, iso_date)
         _enforce_cap(staging, max_bytes, max_mb)
@@ -281,6 +308,33 @@ def _pick_hour(root: Path, date: str, symbol: str) -> str:
     if not counts:
         raise SampleError(f"no {symbol} rows under {root / 'norm'} on {date}")
     return min(counts, key=lambda hour: (-counts[hour], hour))
+
+
+def _cut_end_ns(
+    sources: dict[str, dict[str, list[Path]]],
+    date: str,
+    hour: str,
+    symbol: str,
+    minutes: int,
+) -> int:
+    """The first ``recv_ts_ns`` past the cut.
+
+    The cut is measured from the hour's start, or from the first message of the
+    hour when that is later (the recording started inside the hour).
+    """
+    start = datetime.strptime(f"{date}T{hour}", "%Y-%m-%dT%H").replace(tzinfo=UTC)
+    hour_start_ns = int(start.timestamp()) * 1_000_000_000
+    first_ns: int | None = None
+    for per_venue in sources.values():
+        for paths in per_venue.values():
+            for path in paths:
+                column = pq.read_table(
+                    path, columns=["recv_ts_ns"], filters=[("symbol", "=", symbol)]
+                )["recv_ts_ns"]
+                earliest = int(pc.min(column).as_py())
+                first_ns = earliest if first_ns is None else min(first_ns, earliest)
+    origin = hour_start_ns if first_ns is None else max(hour_start_ns, first_ns)
+    return origin + minutes * _NS_PER_MINUTE
 
 
 def _count_rows(path: Path, symbol: str) -> int:
@@ -381,7 +435,7 @@ def _enforce_cap(root: Path, max_bytes: int, max_mb: float) -> None:
     """Refuse as soon as the staged tree is over ``max_bytes``."""
     written = _tree_bytes(root)
     if written > max_bytes:
-        raise SampleError(
+        raise SampleTooLargeError(
             f"sample would be over --max-mb {max_mb:g}: {written} bytes written, "
             "stopping"
         )
@@ -429,6 +483,11 @@ def _validate_symbol(symbol: str) -> str:
 def _validate_max_mb(max_mb: float) -> None:
     if not max_mb > 0 or not math.isfinite(max_mb):
         raise SampleUsageError("--max-mb must be positive and finite")
+
+
+def _validate_minutes(minutes: int) -> None:
+    if not 1 <= minutes <= _MINUTES_PER_HOUR:
+        raise SampleUsageError(f"--minutes must be between 1 and 60, got {minutes}")
 
 
 def _validate_data_root(root: Path) -> None:
@@ -486,6 +545,13 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="UTC hour to sample (default: the hour with the most rows for the symbol)",
     )
     parser.add_argument(
+        "--minutes",
+        type=int,
+        default=None,
+        metavar="M",
+        help="keep only the first M minutes of the hour (default: the whole hour)",
+    )
+    parser.add_argument(
         "--max-mb",
         type=float,
         default=_DEFAULT_MAX_MB,
@@ -506,6 +572,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             symbol=args.symbol,
             hour=args.hour,
             max_mb=args.max_mb,
+            minutes=args.minutes,
         )
     except SampleUsageError as exc:
         print(f"build_public_sample: {exc}", file=sys.stderr)

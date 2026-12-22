@@ -133,7 +133,8 @@ def test_builder_copies_one_hour_of_the_symbol_for_every_venue(
     } == {DATE}
 
     payload = _payload(out)
-    assert set(payload) == {"date", "hour", "symbol", "venues", "rows", "source"}
+    assert set(payload) == {"date", "hour", "symbol", "venues", "rows", "source", "minutes"}
+    assert payload["minutes"] == 60
     assert payload["date"] == DATE
     assert payload["hour"] == HOUR
     assert payload["symbol"] == SYMBOL
@@ -504,3 +505,73 @@ def test_sample_files_keep_the_normalized_schemas(tmp_path: Path, replayed_root:
             ]
             copied += 1
     assert copied == len(_source_pairs(replayed_root, DATE, HOUR, SYMBOL))
+
+
+def _write_minute_tree(root: Path, minutes: list[int]) -> None:
+    """One trade per listed minute of hour 05, plus a second row for each message."""
+    hour_start = parse_rfc3339_ns(f"{DATE}T05:00:00Z")
+    trades = [
+        Trade(
+            venue="kraken",
+            symbol=SYMBOL,
+            exchange_ts_ns=hour_start + minute * 60_000_000_000 + 1,
+            recv_ts_ns=hour_start + minute * 60_000_000_000 + 1,
+            connection_id="kraken-conn",
+            ingest_seq=sequence,
+            trade_id=f"{minute}-{part}",
+            price=Decimal("100"),
+            size=Decimal("1"),
+            side="buy",
+        )
+        for sequence, minute in enumerate(minutes)
+        for part in ("a", "b")
+    ]
+    writer = ParquetWriter(root)
+    writer.write("trades", trades)
+    writer.close()
+
+
+def _sampled_ids(out: Path) -> list[str]:
+    path = _sample_path(out, "trades", "kraken", hour="05")
+    ids: list[str] = pq.read_table(path, columns=["trade_id"]).column("trade_id").to_pylist()
+    return ids
+
+
+def test_minutes_cuts_from_the_hour_start_and_keeps_whole_messages(tmp_path: Path) -> None:
+    root = tmp_path / "data"
+    # The recording ran through the hour boundary: minute 0 is the first message.
+    _write_minute_tree(root, [0, 4, 5, 20])
+
+    out = tmp_path / "sample"
+    assert _build(root, out, "--minutes", "5") == 0
+
+    assert _sampled_ids(out) == ["0-a", "0-b", "4-a", "4-b"]
+    assert _payload(out)["minutes"] == 5
+    assert _payload(out)["rows"] == {
+        "book_deltas": 0,
+        "book_snapshots": 0,
+        "events": 0,
+        "trades": 4,
+    }
+    assert verify_manifest(out / "manifests" / f"date={DATE}" / "manifest.json") == []
+
+
+def test_minutes_cuts_from_the_first_message_when_recording_started_late(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "data"
+    _write_minute_tree(root, [40, 44, 45, 50])
+
+    out = tmp_path / "sample"
+    assert _build(root, out, "--minutes", "5") == 0
+
+    assert _sampled_ids(out) == ["40-a", "40-b", "44-a", "44-b"]
+
+
+@pytest.mark.parametrize("minutes", ["0", "61", "-5"])
+def test_builder_rejects_bad_minutes(
+    replayed_root: Path, tmp_path: Path, minutes: str
+) -> None:
+    out = tmp_path / "sample"
+    assert _build(replayed_root, out, "--minutes", minutes) == 2
+    assert not out.exists()

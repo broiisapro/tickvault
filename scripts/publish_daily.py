@@ -5,11 +5,12 @@ Usage::
 
     uv run python scripts/publish_daily.py --data ROOT --date YYYY-MM-DD \\
         --site-data DIR [--segments FILE] [--keep-days 30] [--max-mb 500] \\
-        [--symbol BTC-USD]
+        [--symbol BTC-USD] [--sample-max-mb 16]
 
 Steps: compact the date, run QA and write ``ROOT/reports/qa-<date>.{json,md}``,
 build the public sample into ``DIR/samples/<date>/`` (skipped with a printed
-note when the day has no rows for the symbol), copy the reports into
+note when the day has no rows for the symbol, and cut to the first 30, 15, 10
+or 5 minutes of its hour when larger than ``--sample-max-mb``), copy the reports into
 ``DIR/reports/``, update ``DIR/history.json`` and ``DIR/latest.json``, then
 drop entries older than ``--keep-days`` and drop the oldest samples if ``DIR``
 is over ``--max-mb``. An input tree with no rows for the symbol still
@@ -86,6 +87,14 @@ def _build_parser() -> argparse.ArgumentParser:
         default="BTC-USD",
         help="symbol of the public sample (default: BTC-USD)",
     )
+    parser.add_argument(
+        "--sample-max-mb",
+        type=float,
+        default=16.0,
+        metavar="MB",
+        help="size limit of one day's sample in MiB; a larger hour is cut shorter "
+        "(default: 16)",
+    )
     return parser
 
 
@@ -100,6 +109,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             keep_days=args.keep_days,
             max_mb=args.max_mb,
             symbol=args.symbol,
+            sample_max_mb=args.sample_max_mb,
         )
     except PublishUsageError as exc:
         print(f"publish_daily: {exc}", file=sys.stderr)
