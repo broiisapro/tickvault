@@ -7,8 +7,8 @@ stderr logging once (``--log-level``, default INFO) and reports progress every
 ``docker compose logs``.
 
 Exit codes: ``0`` on success, ``1`` on an unexpected error, ``2`` on invalid
-arguments, ``3`` when ``ingest --max-gb`` stopped because the data root grew
-past the limit.
+arguments, ``3`` when ``ingest --max-gb`` or ``consume --max-gb`` stopped
+because the data root grew past the limit.
 """
 
 from __future__ import annotations
@@ -458,6 +458,10 @@ def consume(
     duration: Annotated[
         float | None, typer.Option("--duration", help="Stop after this many seconds.")
     ] = None,
+    max_gb: Annotated[
+        float | None,
+        typer.Option("--max-gb", help="Stop consuming when the data root grows past this size."),
+    ] = None,
     log_level: Annotated[
         str,
         typer.Option("--log-level", help="Stderr logging level, e.g. INFO or DEBUG."),
@@ -475,6 +479,7 @@ def consume(
                 open_buffer(address),
                 out,
                 duration=duration,
+                max_gb=max_gb,
                 metrics=metrics,
             )
         )
@@ -488,6 +493,8 @@ def consume(
         if server is not None:
             server.close()
     _print_stats(stats)
+    if stats.stopped_by == "max_gb":
+        raise typer.Exit(code=3)
 
 
 @app.command()
