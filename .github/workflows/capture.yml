@@ -1,0 +1,38 @@
+name: Capture
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Minutes to record from now
+        type: string
+        default: "5"
+
+permissions:
+  contents: read
+
+jobs:
+  capture-1:
+    name: capture-1
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.3.0
+      - run: uv sync --frozen --no-default-groups
+      - name: Record
+        env:
+          MINUTES: ${{ inputs.minutes }}
+        run: |
+          uv run --no-sync python scripts/capture_segment.py \
+            --segment 1 --data capture/data --meta capture/meta.json --minutes "$MINUTES"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: segment-1
+          path: capture/
+          retention-days: 3
+          # The recording is already compressed.
+          compression-level: 0
