@@ -164,7 +164,8 @@ gh run rerun <run-id> --failed       # within 3 days, while the segments exist
   `--minutes`, `--max-minutes`, `--venues`, `--symbols` and `--max-gb`.
 - `segments.json`: `{"date", "segments": [<segment meta>]}`, the input to
   `publish_daily.py --segments`.
-- `latest.json` and `history.json` on the site are the machine-readable status.
+- The machine-readable status: `latest.json` on the site, and `history.json` on
+  the `published` branch (the site renders it as `history.html`).
 
 ## Deviations from the plan
 
