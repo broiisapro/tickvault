@@ -19,6 +19,10 @@ module turns one raw envelope into one
 * dict frames (``info``, ``conf``, ``subscribed``, ``unsubscribed``) → no
   records and no sequence, because they do not consume one.
 
+Sequence-bearing frames on an unacknowledged channel still carry their
+sequence number; data frames on an unknown channel never guess a symbol (see
+`Channel state`_).
+
 Decimals
 --------
 
@@ -45,9 +49,13 @@ keeps a module-level mapping keyed by ``connection_id``:
 
 The state is rebuilt only from raw lines in canonical ``(recv_ts_ns,
 connection_id, ingest_seq)`` order, so replay in a fresh process and replay in
-a process that already replayed the same file produce identical output. A data
-frame whose channel id has no ``subscribed`` acknowledgement yet raises
-:class:`~tickvault.normalize.NormalizeError` rather than guessing.
+a process that already replayed the same file produce identical output. A
+sequence-bearing frame that never yields records (``hb``, ``cs``, ``tu``) on an
+unknown channel id still produces a :class:`NormalizedMessage` with no records
+and its sequence set, so the tracker stays contiguous when an ``ack`` is late.
+A data frame (book update/snapshot, trade) on an unknown channel has no symbol
+to go to: it yields no records, is counted as a normalize error (a debug line
+names the frame) and is never guessed into a symbol.
 
 Checksum accounting (decision A19)
 ----------------------------------
@@ -63,10 +71,11 @@ exactly like the other venues.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, NoReturn
 
 from tickvault.models import (
     BookUpdate,
@@ -86,6 +95,8 @@ _HEARTBEAT = "hb"
 _CHECKSUM = "cs"
 _EXECUTED_TRADE = "te"
 _UPDATED_TRADE = "tu"
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(slots=True)
@@ -229,6 +240,8 @@ def _register_channel(raw: RawMessage, document: dict[str, Any]) -> None:
 def _array_frame(raw: RawMessage, frame: list[Any]) -> NormalizedMessage:
     channel_id = _int(frame[0], "channel id")
     channel = _channel(raw, channel_id)
+    if channel is None:
+        return _unacknowledged_frame(raw, frame, channel_id)
     payload = frame[1] if len(frame) > 1 else None
     if isinstance(payload, str):
         if payload == _HEARTBEAT:
@@ -249,22 +262,64 @@ def _array_frame(raw: RawMessage, frame: list[Any]) -> NormalizedMessage:
     raise NormalizeError(f"bitfinex frame payload has an unknown shape: {raw.payload[:120]!r}")
 
 
-def _channel(raw: RawMessage, channel_id: int) -> _Channel:
+def _channel(raw: RawMessage, channel_id: int) -> _Channel | None:
+    """The channel a frame belongs to, or ``None`` when its id is unknown.
+
+    Both a connection with no ``connect`` line and a channel id that has not
+    been acknowledged yet return ``None``; :func:`_unacknowledged_frame`
+    decides what the frame may still contribute without guessing a symbol.
+    """
     connection = _CONNECTIONS.get(raw.connection_id)
     if connection is None:
-        raise NormalizeError(
+        return None
+    return connection.channels.get(channel_id)
+
+
+def _unacknowledged_frame(
+    raw: RawMessage, frame: list[Any], channel_id: int
+) -> NormalizedMessage:
+    """A frame whose channel id has no ``subscribed`` ack yet.
+
+    A dataless sequence-bearing frame (``hb``, ``cs``, ``tu``) still hands its
+    sequence number to the tracker so the connection stays contiguous. A data
+    frame would need the channel's symbol: it yields no records, is debug-logged
+    and counted as a normalize error rather than guessed.
+    """
+    payload = frame[1] if len(frame) > 1 else None
+    if isinstance(payload, str):
+        if payload == _HEARTBEAT:
+            return _sequenced(raw, None, _seq(frame, 2, "hb"))
+        if payload == _CHECKSUM:
+            return _sequenced(raw, None, _seq(frame, 3, "checksum"))
+        if payload == _UPDATED_TRADE:
+            return _sequenced(raw, None, _seq(frame, 3, "trade"))
+        if payload == _EXECUTED_TRADE:
+            _raise_unacknowledged_data(raw, channel_id)
+        raise NormalizeError(f"bitfinex frame type is not hb/cs/te/tu: {payload!r}")
+    if isinstance(payload, list):
+        _raise_unacknowledged_data(raw, channel_id)
+    raise NormalizeError(f"bitfinex frame payload has an unknown shape: {raw.payload[:120]!r}")
+
+
+def _raise_unacknowledged_data(raw: RawMessage, channel_id: int) -> NoReturn:
+    """Count an unknown-channel data frame as a normalize error, never guess."""
+    if raw.connection_id in _CONNECTIONS:
+        message = (
+            f"bitfinex channel {channel_id} has no 'subscribed' ack yet: "
+            f"{raw.payload[:120]!r}"
+        )
+    else:
+        message = (
             f"bitfinex channel {channel_id} on a connection with no connect line: "
             f"{raw.connection_id!r}"
         )
-    channel = connection.channels.get(channel_id)
-    if channel is None:
-        raise NormalizeError(
-            f"bitfinex channel {channel_id} has no 'subscribed' ack yet: {raw.payload[:120]!r}"
-        )
-    return channel
+    _LOGGER.debug("bitfinex data frame on an unknown channel: %s", message)
+    raise NormalizeError(message)
 
 
-def _sequenced(raw: RawMessage, channel: str, sequence: int) -> NormalizedMessage:
+def _sequenced(
+    raw: RawMessage, channel: str | None, sequence: int
+) -> NormalizedMessage:
     """A frame that yields no records but consumes its sequence number."""
     return NormalizedMessage(raw=raw, channel=channel, sequence=sequence)
 
