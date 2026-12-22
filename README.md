@@ -7,7 +7,7 @@ Production-grade crypto market-data pipeline: L2 + trades from Coinbase, Kraken 
 
 TickVault streams level-2 order books and trades from Coinbase, Kraken and Bitfinex, stores every raw message immutably, and turns it into partitioned Parquet you can query with DuckDB. Correctness is the point: it detects sequence gaps and resyncs, validates the CRC32 book checksums published by Kraken and Bitfinex, checks book invariants, and publishes a daily QA report. A derived table of 1-second and 1-minute bars uses only data from before each bar's close, and a lookahead test proves it; an optional Kafka-compatible buffer separates ingestion from writing without losing a message when the writer crashes. A replay of the same raw data always produces byte-identical tables.
 
-**Live dashboard:** https://tickvault.streamlit.app (bundled 30-minute sample; may take a few seconds to wake) · **QA report:** https://broiisapro.github.io/tickvault/
+**Live dashboard:** https://tickvault.streamlit.app (bundled 30-minute sample; may take a few seconds to wake) · **QA report:** https://tickvault.mokshsiruvani.com/ · **History:** https://tickvault.mokshsiruvani.com/history.html · **Samples:** https://tickvault.mokshsiruvani.com/samples/index.html
 
 ![TickVault dashboard during live ingestion](docs/media/dashboard-live.gif)
 
@@ -23,6 +23,7 @@ TickVault streams level-2 order books and trades from Coinbase, Kraken and Bitfi
 - **Lookahead-safe features.** `tickvault features` derives 1-second and 1-minute bars — touch, spread, top-5 depth imbalance, trade count, volume, signed volume, VWAP, realized volatility — from the normalized tree, using only rows strictly before each bar's close. `test_features_lookahead.py` deletes every row at or after a cutoff and asserts that every earlier bar is unchanged, for fixed cutoffs and a Hypothesis property over the cutoff.
 - **Bitfinex checksum with JavaScript number formatting.** Bitfinex hashes the top 25 levels with numbers rendered the way its JavaScript client renders them (`1e-7`, never `1e-07`; no trailing zeros, `0.50` becomes `0.5`), compared as a signed 32-bit CRC. `test_bitfinex_checksum_matches_reference_vectors` pins the venue's documented example and three live-captured vectors.
 - **A buffer that survives a writer crash.** With `ingest --buffer` the ingester publishes the exact raw-layer bytes to Redpanda and `tickvault consume` writes them raw-first; offsets commit only after a flush and the raw reader skips exact duplicate lines, so `test_writer_restart_loses_nothing` and `test_replay_after_writer_crash_equals_single_writer_replay` prove a restarted writer loses no message and replay equals a single-writer run.
+- **Published, checkable results.** A capture run merges its segments, runs QA and publishes the report, a 30-day history and a sample of up to one hour with a manifest and checksums; `tickvault verify` checks the download file by file, and a daily freshness job fails if the published report is stale or unclean.
 
 ## Numbers
 
@@ -40,7 +41,7 @@ the live message rate is set by the venues.
 | Live message rate (BTC-USD + ETH-USD, 30-minute capture) | ≈ 265 msg/s (476,965 messages / 1,800 s) |
 | `tickvault features` on the bundled sample, 2026-10-15 | 0.8 s wall; 7,197 1-second bars and 124 1-minute bars over 4 venue/symbol pairs (`uv run tickvault features --data dashboard/sample --date 2026-10-15 --out /tmp/tv-features`) |
 | 120 s three-venue live ingest, 2026-10-29 | 37,905 raw messages — Coinbase 4,081, Kraken 22,545, Bitfinex 11,279; `tickvault qa` reports unexplained 0 and exits 0 (`uv run tickvault ingest --venues coinbase,kraken,bitfinex --symbols BTC-USD,ETH-USD --duration 120 --out /tmp/tv-readme`) |
-| Test suite | 748 tests (`uv run pytest -q`) |
+| Test suite | 913 tests, plus 8 live-network tests excluded by default (`uv run pytest -q`) |
 
 ## Architecture
 
@@ -58,7 +59,19 @@ flowchart LR
     D -.->|resync request| A
 ```
 
-The live path writes every venue frame to the raw layer before parsing it, then normalizes it and applies deltas to a per-symbol book. A detected anomaly — sequence gap, checksum mismatch, invariant violation — emits an `events` row and a resync request; the symbol returns to SYNCING, and deltas received in the meantime are dropped and counted on the following `resync`. Replay orders raw lines by receive timestamp, connection and ingest sequence and feeds the same normalizer, processor and writer, which is why its output is byte-identical. With `--buffer`, the ingester publishes those same raw lines to a one-partition topic and `tickvault consume` runs the write path in a separate process; delivery is at-least-once and the writer recognises redelivered lines, so a crash costs at most duplicate work, never a lost message. `tickvault features` and the Dagster daily job derive the bars from the normalized tree, and `--metrics-port` exposes Prometheus counters for the ingester and the writer. Downstream, DuckDB views read the hive-partitioned tree; `tickvault qa` aggregates it per venue/symbol/day and exits non-zero on any anomaly no resync explains. Every venue behaviour claimed above is backed by the live checks recorded in `docs/architecture.md` (§2); the Phase 2 amendments are in §14, and the phase notes live in `docs/epic-00-foundation.md`, `docs/epic-01-feeds-book-storage.md`, `docs/epic-02-pipeline.md`, `docs/epic-03-ship.md`, `docs/epic-04-features.md`, `docs/epic-05-third-venue.md` and `docs/epic-06-buffer-metrics.md`.
+The live path writes every venue frame to the raw layer before parsing it, then normalizes it and applies deltas to a per-symbol book. A detected anomaly — sequence gap, checksum mismatch, invariant violation — emits an `events` row and a resync request; the symbol returns to SYNCING, and deltas received in the meantime are dropped and counted on the following `resync`. Replay orders raw lines by receive timestamp, connection and ingest sequence and feeds the same normalizer, processor and writer, which is why its output is byte-identical. With `--buffer`, the ingester publishes those same raw lines to a one-partition topic and `tickvault consume` runs the write path in a separate process; delivery is at-least-once and the writer recognises redelivered lines, so a crash costs at most duplicate work, never a lost message. `tickvault features` and the Dagster daily job derive the bars from the normalized tree, and `--metrics-port` exposes Prometheus counters for the ingester and the writer. Downstream, DuckDB views read the hive-partitioned tree; `tickvault qa` aggregates it per venue/symbol/day and exits non-zero on any anomaly no resync explains. Every venue behaviour claimed above is backed by the live checks recorded in `docs/architecture.md` (§2); the Phase 2 amendments are in §14, the Phase 3 amendments in §15, and the phase notes live in `docs/epic-00-foundation.md`, `docs/epic-01-feeds-book-storage.md`, `docs/epic-02-pipeline.md`, `docs/epic-03-ship.md`, `docs/epic-04-features.md`, `docs/epic-05-third-venue.md`, `docs/epic-06-buffer-metrics.md`, `docs/epic-07-scheduled-capture.md` and `docs/epic-08-public-sample.md`.
+
+## Scheduled capture and published samples
+
+There is no server. TickVault uses scheduled daily capture on GitHub's free hosted runners: one to four back-to-back jobs record `BTC-USD` and `ETH-USD` from all three venues. A day with the default single segment records at most 5 h 45 min, about 24% of the day; four segments reach about 23 h, with data lost at each hand-off. The [history page](https://tickvault.mokshsiruvani.com/history.html) shows the measured share of every published day. The first one, 2026-12-22, came from a short manual test run and covers 21 minutes, 1.5% of the day, with 0 unexplained anomalies.
+
+Each published day has a sample: up to one hour of `BTC-USD` as Parquet, at most 16 MiB, listed with its checksums on the [samples page](https://tickvault.mokshsiruvani.com/samples/index.html). To check one, with `<date>` replaced by a listed day:
+
+```bash
+uv run tickvault verify --manifest https://tickvault.mokshsiruvani.com/samples/<date>/manifests/date=<date>/manifest.json
+```
+
+See [scheduled capture](docs/epic-07-scheduled-capture.md) and [the public sample](docs/epic-08-public-sample.md).
 
 ## Quick start
 
@@ -96,7 +109,7 @@ Ingestion reads public market data only and needs no API keys.
 | `tickvault sql` | DuckDB views over the normalized tree; `-c` runs one query |
 | `tickvault reconcile` | compare captured trades against a Tardis.dev slice (`--tardis-date` or `--fixture`) |
 | `tickvault bench` | replay the recorded fixtures and report msg/s and peak RSS |
-| `tickvault consume` | write a buffered raw stream into the raw and normalized layers (`--buffer`, `--metrics-port`) |
+| `tickvault consume` | write a buffered raw stream into the raw and normalized layers (`--buffer`, `--duration`, `--max-gb`, `--metrics-port`) |
 | `tickvault features` | compute 1-second and 1-minute feature bars for one UTC date (`--data`, `--date`, `--out`, `--resolution`) |
 | `tickvault verify` | check a published manifest against the files it describes (local path or URL) |
 
@@ -118,16 +131,17 @@ Four tables under `norm/`: `trades`, `book_deltas`, `book_snapshots` and `events
 
 - Three venues (Coinbase, Kraken, Bitfinex); reconciliation is fixture-tested against Coinbase only — Kraken, Bitfinex and a real Tardis capture are not covered yet.
 - The hosted dashboard serves the fixed 30-minute sample, not a live feed, and has no features view yet.
-- The QA page (GitHub Pages) shows the report for the bundled sample; a daily report from always-on capture is Phase 3.
-- The buffer and metrics stack (`make demo-buffer`) is a local Compose demo, not an always-on deployment. Docker is not part of CI, so the Compose path is checked on this machine rather than by CI.
+- Capture is scheduled, not continuous: each published day covers only its recorded share, scheduled runs can start late or be dropped by GitHub, and raw data from those runs is kept for 3 days.
+- Published samples are one symbol and at most one hour; a busy hour is cut to its first 30, 15, 10 or 5 minutes to stay within 16 MiB. Full-length capture days have not been measured on a runner.
+- The buffer and metrics stack (`make demo-buffer`) is a local Compose demo, not a deployment. Docker is not part of CI, so the Compose path is checked on this machine rather than by CI.
 - 1-second feature bars take book state from the processor's once-per-second samples, so the touch can be up to about a second old and `realized_vol` on a 1-second bar is a single return; the 1-minute bars are the ones to read volatility from.
 - Bitfinex's sequence-number flag (`SEQ_ALL`) is documented by the venue as beta; if it stopped being honoured, gaps would go undetected rather than false-alarm.
-- No always-on ingestion; the live Tardis reconciliation of a real capture is planned for 2026-11-01 (v1.0.1).
+- The reconciliation of a real capture against Tardis is still open; it is planned on the free 2027-01-01 Coinbase file.
 
 ## Roadmap
 
 - **Phase 2 (v1.1.0, complete):** 1-second and 1-minute feature bars with a lookahead test, Bitfinex as the third venue, and a Redpanda buffer with Prometheus/Grafana metrics.
-- **Phase 3:** always-on ingestion, published daily samples checked by `tickvault verify`, and public QA history.
+- **Phase 3 (v1.2.0, in progress):** scheduled daily capture, published daily samples checked by `tickvault verify`, and public QA history. Still to do before the release: two consecutive scheduled days published, and the Tardis reconciliation.
 
 ## License
 

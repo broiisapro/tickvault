@@ -182,7 +182,7 @@ gh run rerun <run-id> --failed       # within 3 days, while the segments exist
 - **Scheduled runs can start late or be dropped** by GitHub. A late start
   shortens the day; a dropped run leaves no day at all.
 - **Raw data is kept for 3 days**, as workflow artifacts. After that only the QA
-  reports and one-hour samples remain, and only for 30 days.
+  reports and samples of up to one hour remain, and only for 30 days.
 - **GitHub disables schedules in public repositories after 60 days** without
   repository activity. They must then be enabled again by hand.
 - **Full-length days are untested** on a runner: the sizes above come from
