@@ -95,9 +95,12 @@ def test_no_workflow_level_concurrency(workflow: dict[Any, Any]) -> None:
     assert "concurrency" not in workflow
 
 
-def test_read_only_permissions(workflow: dict[Any, Any]) -> None:
+def test_only_the_publish_job_can_write(workflow: dict[Any, Any]) -> None:
     assert workflow["permissions"] == {"contents": "read"}
-    assert all("permissions" not in job for job in workflow["jobs"].values())
+    granted = {
+        name: job["permissions"] for name, job in workflow["jobs"].items() if "permissions" in job
+    }
+    assert granted == {"publish": {"contents": "write", "actions": "write"}}
 
 
 def test_capture_jobs_run_on_arm_within_the_job_limit(workflow: dict[Any, Any]) -> None:
@@ -115,6 +118,64 @@ def test_segments_are_uploaded_for_three_days(workflow: dict[Any, Any]) -> None:
         assert upload["with"]["retention-days"] == 3
         # A failed recording is still evidence.
         assert upload["if"] == "${{ !cancelled() }}"
+
+
+def test_publish_waits_for_every_segment_and_needs_one_artifact(workflow: dict[Any, Any]) -> None:
+    names = [f"capture-{number}" for number in range(1, 5)]
+    for name in names:
+        job = workflow["jobs"][name]
+        assert job["outputs"] == {"artifact": "${{ steps.upload.outputs.artifact-id }}"}
+        (upload,) = [s for s in job["steps"] if s.get("id") == "upload"]
+        assert "upload-artifact" in upload["uses"]
+    publish = workflow["jobs"]["publish"]
+    assert publish["needs"] == ["resolve", *names]
+    artifacts = " || ".join(f"needs.{name}.outputs.artifact" for name in names)
+    assert publish["if"] == (
+        f"${{{{ !cancelled() && needs.resolve.result == 'success' && ({artifacts}) }}}}"
+    )
+
+
+def test_only_publishing_is_serialized(workflow: dict[Any, Any]) -> None:
+    found = {n: job["concurrency"] for n, job in workflow["jobs"].items() if "concurrency" in job}
+    assert found == {"publish": {"group": "publish-site-data", "cancel-in-progress": False}}
+
+
+def test_publish_steps_run_in_order(workflow: dict[Any, Any]) -> None:
+    job = workflow["jobs"]["publish"]
+    text = [f"{step.get('uses', '')} {step.get('run', '')}" for step in job["steps"]]
+    order = [
+        "git ls-remote",  # The published history is read before anything is added to it.
+        "actions/download-artifact",
+        "scripts/merge_segments.py",
+        "scripts/publish_daily.py",
+        "actions/upload-artifact",
+        "scripts/push_site_data.sh",
+        "gh workflow run pages.yml",
+    ]
+    positions = [[i for i, step in enumerate(text) if needle in step] for needle in order]
+    assert all(len(found) == 1 for found in positions), positions
+    assert positions == sorted(positions)
+
+
+def test_publish_input_decides_between_push_and_artifact(workflow: dict[Any, Any]) -> None:
+    steps_ = workflow["jobs"]["publish"]["steps"]
+    (upload,) = [s for s in steps_ if "upload-artifact" in s.get("uses", "")]
+    assert upload["if"] == "needs.resolve.outputs.publish != 'true'"
+    assert upload["with"] == {"name": "site-data", "path": "site-data/", "retention-days": 3}
+    for needle in ("push_site_data.sh", "gh workflow run"):
+        (step,) = [s for s in steps_ if needle in s.get("run", "")]
+        assert step["if"] == "needs.resolve.outputs.publish == 'true'"
+
+
+def test_push_expects_the_commit_that_was_read(workflow: dict[Any, Any]) -> None:
+    steps_ = workflow["jobs"]["publish"]["steps"]
+    (push,) = [s for s in steps_ if "push_site_data.sh" in s.get("run", "")]
+    assert push["env"]["EXPECT"] == "${{ steps.published.outputs.expect }}"
+    assert '--expect "$EXPECT"' in push["run"]
+    assert push["env"]["GITHUB_TOKEN"] == "${{ github.token }}"
+    for name in ("NAME", "EMAIL"):
+        variable = f"TICKVAULT_PUBLISH_{name}"
+        assert push["env"][variable] == f"${{{{ vars.{variable} }}}}"
 
 
 def test_no_expression_is_interpolated_into_a_shell_step(workflow: dict[Any, Any]) -> None:

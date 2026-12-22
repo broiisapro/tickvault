@@ -56,6 +56,8 @@ jobs:
     if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.segments >= 1 }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 360
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     env:
       SEGMENT: "1"
       DATE: ${{ needs.resolve.outputs.date }}
@@ -71,7 +73,8 @@ jobs:
           uv run --no-sync python scripts/capture_segment.py \
             --segment "$SEGMENT" --date "$DATE" ${MINUTES:+--minutes "$MINUTES"} \
             --data capture/data --meta capture/meta.json
-      - uses: actions/upload-artifact@v7
+      - id: upload
+        uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: segment-${{ env.SEGMENT }}
@@ -87,6 +90,8 @@ jobs:
     if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.segments >= 2 }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 360
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     env:
       SEGMENT: "2"
       DATE: ${{ needs.resolve.outputs.date }}
@@ -99,6 +104,8 @@ jobs:
     if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.segments >= 3 }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 360
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     env:
       SEGMENT: "3"
       DATE: ${{ needs.resolve.outputs.date }}
@@ -111,8 +118,103 @@ jobs:
     if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.segments >= 4 }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 360
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     env:
       SEGMENT: "4"
       DATE: ${{ needs.resolve.outputs.date }}
       MINUTES: ${{ needs.resolve.outputs.minutes }}
     steps: *record
+
+  publish:
+    name: publish
+    needs: [resolve, capture-1, capture-2, capture-3, capture-4]
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && (needs.capture-1.outputs.artifact || needs.capture-2.outputs.artifact || needs.capture-3.outputs.artifact || needs.capture-4.outputs.artifact) }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    permissions:
+      contents: write
+      actions: write
+    # On this job only: the next day's capture has to start while this one publishes.
+    concurrency:
+      group: publish-site-data
+      cancel-in-progress: false
+    env:
+      DATE: ${{ needs.resolve.outputs.date }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.3.0
+      - run: uv sync --frozen --no-default-groups
+      - name: Watch disk use
+        run: |
+          df -m .
+          nohup sh -c 'while sleep 1; do df --output=used -m . | tail -n 1; done' \
+            > "$RUNNER_TEMP/disk-used" 2> /dev/null &
+      - name: Read the published history
+        id: published
+        run: |
+          mkdir site-data
+          line="$(git ls-remote origin refs/heads/published)"
+          sha="${line%%[[:space:]]*}"
+          if [ -n "$sha" ]; then
+            git fetch --depth=1 origin "$sha"
+            git archive --output="$RUNNER_TEMP/published.tar" "$sha"
+            tar -xf "$RUNNER_TEMP/published.tar" -C site-data
+            rm "$RUNNER_TEMP/published.tar"
+          fi
+          echo "expect=${sha:-none}" | tee -a "$GITHUB_OUTPUT"
+          df -m .
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: segment-*
+          path: downloads
+      - name: Merge the segments
+        run: |
+          df -m .
+          # A single artifact is unpacked without a directory of its own.
+          if [ -e downloads/meta.json ]; then
+            mkdir segments
+            mv downloads segments/segment
+          else
+            mv downloads segments
+          fi
+          uv run --no-sync python scripts/merge_segments.py \
+            --inputs segments --out day --segments segments.json
+          # The merged files are hard links, so this only drops the second name:
+          # what compaction replaces is then really freed.
+          rm -r segments
+          cat segments.json
+          df -m .
+      - name: Build the day's report, sample and history
+        run: |
+          uv run --no-sync python scripts/publish_daily.py \
+            --data day --date "$DATE" --site-data site-data --segments segments.json
+          cat site-data/latest.json
+          df -m .
+      - uses: actions/upload-artifact@v7
+        if: needs.resolve.outputs.publish != 'true'
+        with:
+          name: site-data
+          path: site-data/
+          retention-days: 3
+      - name: Push site-data
+        if: needs.resolve.outputs.publish == 'true'
+        env:
+          EXPECT: ${{ steps.published.outputs.expect }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TICKVAULT_PUBLISH_NAME: ${{ vars.TICKVAULT_PUBLISH_NAME }}
+          TICKVAULT_PUBLISH_EMAIL: ${{ vars.TICKVAULT_PUBLISH_EMAIL }}
+        run: bash scripts/push_site_data.sh --site-data site-data --expect "$EXPECT"
+      # A push made with the workflow's own token starts no other workflow.
+      - name: Rebuild the site
+        if: needs.resolve.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main
+      - name: Report peak disk use
+        if: ${{ !cancelled() }}
+        run: |
+          df -m .
+          echo "peak disk use: $(sort -n "$RUNNER_TEMP/disk-used" | tail -n 1) MiB"
