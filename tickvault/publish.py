@@ -598,25 +598,27 @@ def _prune_expired_files(
 
 def _enforce_size_cap(
     site_data: Path, max_bytes: int, current_date: str
-) -> tuple[tuple[str, ...], bool]:
-    """Drop the oldest samples until ``site_data`` fits; return dropped dates."""
+) -> tuple[tuple[str, ...], bool, bool]:
+    """Drop the oldest samples until ``site_data`` fits.
+
+    Returns ``(dropped_sample_dates, current_sample_dropped, fits)``. When no
+    samples are left and the tree is still over ``max_bytes``, ``fits`` is
+    false and the caller fails without dropping any report.
+    """
     dropped: list[str] = []
     current_dropped = False
     size = _tree_bytes(site_data)
     while size > max_bytes:
         candidates = _sample_dirs(site_data)
         if not candidates:
-            raise PublishError(
-                f"site-data is {size} bytes, over the {max_bytes}-byte --max-mb "
-                "cap, and no samples are left to drop"
-            )
+            return tuple(dropped), current_dropped, False
         sample_date, sample_path = candidates[0]
         shutil.rmtree(sample_path)
         dropped.append(sample_date)
         if sample_date == current_date:
             current_dropped = True
         size = _tree_bytes(site_data)
-    return tuple(dropped), current_dropped
+    return tuple(dropped), current_dropped, True
 
 
 def publish_day(
@@ -718,7 +720,7 @@ def publish_day(
     )
     pruned_days = tuple(sorted(set(pruned_history) | set(pruned_file_days)))
     max_bytes = int(checked_max_mb * _MIB)
-    dropped_samples, current_dropped = _enforce_size_cap(
+    dropped_samples, current_dropped, fits = _enforce_size_cap(
         site_path, max_bytes, iso_date
     )
     if current_dropped:
@@ -726,6 +728,11 @@ def publish_day(
         latest["sample"] = None
         write_latest(site_path, latest)
     site_bytes = _tree_bytes(site_path)
+    if not fits:
+        raise PublishError(
+            f"site-data is {site_bytes} bytes, over the {max_bytes}-byte --max-mb "
+            "cap, and no samples are left to drop"
+        )
     return PublishResult(
         date=iso_date,
         generated_at=stamp,
