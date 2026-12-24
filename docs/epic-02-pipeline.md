@@ -224,7 +224,7 @@ exit.
   without changing `dashboard/app.py`.
 - `scripts/build_dashboard_sample.py --input <raw tree> --out <data root>`
   rebuilds the sample from a longer capture.
-- `scripts/compose_smoke.sh` is the orchestrator's end-to-end hook; it requires
+- `scripts/compose_smoke.sh` is the end-to-end check; it requires
   outbound network access to both venues.
 
 ## Measured benchmark

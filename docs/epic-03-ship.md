@@ -118,8 +118,8 @@ stack and its health check are verified locally.
   checked by a test.
 - **Pages guarded by a repository variable.** The workflow could be merged
   while the repository was private without ever running, and the site only
-  started deploying once the orchestrator enabled Pages and set
-  `TICKVAULT_PAGES = 'on'`.
+  started deploying once Pages was enabled and
+  `TICKVAULT_PAGES` set to `'on'`.
 - **Replay benchmark and live rate are separate numbers.** The README reports
   `tickvault bench` throughput (processing headroom on recorded sessions)
   separately from the live message rate, which is set by the venues; every

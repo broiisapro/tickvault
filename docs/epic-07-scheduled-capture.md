@@ -73,8 +73,21 @@ subject to their notification settings.
 
 ## Measured numbers
 
-All from manual runs on `ubuntu-24.04-arm` on 2026-12-22. They are short runs: a
-full-length segment has not been recorded on a runner.
+The first two scheduled days, one full-length segment each, on
+`ubuntu-24.04-arm`:
+
+| What | 2026-12-23 | 2026-12-24 |
+|---|---|---|
+| Run | [51239610209](https://github.com/broiisapro/tickvault/actions/runs/51239610209) | [51502722620](https://github.com/broiisapro/tickvault/actions/runs/51502722620) |
+| Started (scheduled for 23:47 UTC the day before) | 03:39 UTC | 03:42 UTC |
+| Captured | 346 minutes, 24.0% of the day | 346 minutes, 24.0% of the day |
+| Messages counted by QA | 7,654,271 | 7,462,193 |
+| Coinbase / Kraken / Bitfinex | 803,465 / 4,784,369 / 2,066,437 | 785,008 / 4,609,804 / 2,067,381 |
+| Reconnects, each followed by a resync | 7 | 5 |
+| Unexplained anomalies | 0 | 0 |
+| `publish` job | 3 min 5 s | 2 min 51 s |
+
+The short manual runs of 2026-12-22 that came before them:
 
 | What | Value | Run |
 |---|---|---|
@@ -185,14 +198,56 @@ gh run rerun <run-id> --failed       # within 3 days, while the segments exist
 - **Not continuous.** With the default of one segment, under six hours of a day
   are recorded.
 - **Hand-off gaps** between segments are lost data.
-- **Scheduled runs can start late or be dropped** by GitHub. A late start
-  shortens the day; a dropped run leaves no day at all.
+- **Scheduled runs can start late or be dropped** by GitHub. The first two started
+  almost four hours late. That moves the captured window; it shortens it only
+  after about 18:15 UTC. A dropped run leaves no day at all.
 - **Raw data is kept for 3 days**, as workflow artifacts. After that only the QA
   reports and samples of up to one hour remain, and only for 30 days.
 - **GitHub disables schedules in public repositories after 60 days** without
   repository activity. They must then be enabled again by hand.
-- **Full-length days are untested** on a runner: the sizes above come from
-  minutes of capture and from simulations. A day of two to four full segments
-  has only been simulated.
-- **Replacing an existing `published` commit** has been tested against local
-  repositories, not yet on GitHub.
+- **Two to four full segments are untested** on a runner. One full segment a day
+  is measured above; longer days have only been simulated.
+
+## Acceptance
+
+Checked on 2026-12-24 against the live site.
+
+The two scheduled runs above are consecutive days, both green, with 0
+unexplained anomalies. The latest status:
+
+```text
+$ curl -fsS https://tickvault.mokshsiruvani.com/latest.json
+{
+  "book_missing": 0,
+  "date": "2026-12-24",
+  "exit_code": 0,
+  "generated_at": "2026-12-24T09:28:39Z",
+  "rows": 6,
+  "sample": "samples/2026-12-24/manifests/date=2026-12-24/manifest.json",
+  "source": "live",
+  "unexplained": 0,
+  "venues": [
+    "bitfinex",
+    "coinbase",
+    "kraken"
+  ]
+}
+```
+
+Both published samples match their manifests:
+
+```text
+$ uv run tickvault verify --manifest https://tickvault.mokshsiruvani.com/samples/2026-12-24/manifests/date=2026-12-24/manifest.json
+verify https://tickvault.mokshsiruvani.com/samples/2026-12-24/manifests/date=2026-12-24/manifest.json: 9/9 files ok
+$ uv run tickvault verify --manifest https://tickvault.mokshsiruvani.com/samples/2026-12-23/manifests/date=2026-12-23/manifest.json
+verify https://tickvault.mokshsiruvani.com/samples/2026-12-23/manifests/date=2026-12-23/manifest.json: 10/10 files ok
+```
+
+The scheduled freshness check passed on 2026-12-23
+([51365134419](https://github.com/broiisapro/tickvault/actions/runs/51365134419)),
+and the same check run by hand on 2026-12-24 reports:
+
+```text
+$ uv run python scripts/check_freshness.py --url https://tickvault.mokshsiruvani.com/latest.json --max-age-hours 36
+freshness: OK: date=2026-12-24 generated_at=2026-12-24T09:28:39Z age=4.7 h unexplained=0 exit_code=0
+```
