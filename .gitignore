@@ -1,4 +1,4 @@
-# Orchestration and agent worktrees: never committed
+# Local tooling and worktrees: never committed
 .orchestration/
 .worktrees/
 # Secrets
