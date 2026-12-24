@@ -15,7 +15,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_version_is_1_1_0_everywhere() -> None:
-    assert tickvault.__version__ == "1.1.0"
+    assert tickvault.__version__ == "1.2.0"
     assert metadata.version("tickvault") == tickvault.__version__
 
 

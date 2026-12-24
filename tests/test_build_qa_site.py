@@ -2,8 +2,8 @@
 
 The site is built from a real replay tree produced by
 :func:`tickvault.pipeline.run_replay` on the synthetic fixture, so the tests
-never depend on the bundled sample's contents (agent B replaces it during the
-same wave). A monkeypatched hostile row proves the HTML escaping, and two
+never depend on the bundled sample's contents (which can be
+rebuilt at any time). A monkeypatched hostile row proves the HTML escaping, and two
 builds must be byte-identical.
 """
 
