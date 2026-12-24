@@ -27,7 +27,8 @@ TickVault streams level-2 order books and trades from Coinbase, Kraken and Bitfi
 
 ## Numbers
 
-All figures are from runs on this machine (MacBook Pro, Apple M5, 32 GB). The
+Unless a row says otherwise, figures are from runs on this machine (MacBook Pro,
+Apple M5, 32 GB). The
 benchmark is a replay of recorded sessions and measures processing headroom;
 the live message rate is set by the venues.
 
@@ -41,7 +42,8 @@ the live message rate is set by the venues.
 | Live message rate (BTC-USD + ETH-USD, 30-minute capture) | ≈ 265 msg/s (476,965 messages / 1,800 s) |
 | `tickvault features` on the bundled sample, 2026-10-15 | 0.8 s wall; 7,197 1-second bars and 124 1-minute bars over 4 venue/symbol pairs (`uv run tickvault features --data dashboard/sample --date 2026-10-15 --out /tmp/tv-features`) |
 | 120 s three-venue live ingest, 2026-10-29 | 37,905 raw messages — Coinbase 4,081, Kraken 22,545, Bitfinex 11,279; `tickvault qa` reports unexplained 0 and exits 0 (`uv run tickvault ingest --venues coinbase,kraken,bitfinex --symbols BTC-USD,ETH-USD --duration 120 --out /tmp/tv-readme`) |
-| Test suite | 913 tests, plus 8 live-network tests excluded by default (`uv run pytest -q`) |
+| First scheduled capture day, 2026-12-23, on a GitHub-hosted runner | 7,654,271 messages in 346 minutes — Coinbase 803,465, Kraken 4,784,369, Bitfinex 2,066,437; `unexplained 0` ([report](https://tickvault.mokshsiruvani.com/history.html)) |
+| Test suite | 914 tests, plus 8 live-network tests excluded by default (`uv run pytest -q`) |
 
 ## Architecture
 
@@ -63,7 +65,7 @@ The live path writes every venue frame to the raw layer before parsing it, then 
 
 ## Scheduled capture and published samples
 
-There is no server. TickVault uses scheduled daily capture on GitHub's free hosted runners: one to four back-to-back jobs record `BTC-USD` and `ETH-USD` from all three venues. A day with the default single segment records at most 5 h 45 min, about 24% of the day; four segments reach about 23 h, with data lost at each hand-off. The [history page](https://tickvault.mokshsiruvani.com/history.html) shows the measured share of every published day. The first one, 2026-12-22, came from a short manual test run and covers 21 minutes, 1.5% of the day, with 0 unexplained anomalies.
+There is no server. TickVault uses scheduled daily capture on GitHub's free hosted runners: one to four back-to-back jobs record `BTC-USD` and `ETH-USD` from all three venues. A day with the default single segment records at most 5 h 45 min, about 24% of the day; four segments reach about 23 h, with data lost at each hand-off. The [history page](https://tickvault.mokshsiruvani.com/history.html) shows the measured share of every published day. The first two scheduled days, 2026-12-23 and 2026-12-24, each cover 346 minutes, 24.0% of the day, with 0 unexplained anomalies; 2026-12-22 before them is a 21-minute manual test.
 
 Each published day has a sample: up to one hour of `BTC-USD` as Parquet, at most 16 MiB, listed with its checksums on the [samples page](https://tickvault.mokshsiruvani.com/samples/index.html). To check one, with `<date>` replaced by a listed day:
 
@@ -132,7 +134,7 @@ Four tables under `norm/`: `trades`, `book_deltas`, `book_snapshots` and `events
 - Three venues (Coinbase, Kraken, Bitfinex); reconciliation is fixture-tested against Coinbase only — Kraken, Bitfinex and a real Tardis capture are not covered yet.
 - The hosted dashboard serves the fixed 30-minute sample, not a live feed, and has no features view yet.
 - Capture is scheduled, not continuous: each published day covers only its recorded share, scheduled runs can start late or be dropped by GitHub, and raw data from those runs is kept for 3 days.
-- Published samples are one symbol and at most one hour; a busy hour is cut to its first 30, 15, 10 or 5 minutes to stay within 16 MiB. Full-length capture days have not been measured on a runner.
+- Published samples are one symbol and at most one hour; a busy hour is cut to its first 30, 15, 10 or 5 minutes to stay within 16 MiB. Days with more than one full segment have only been simulated.
 - The buffer and metrics stack (`make demo-buffer`) is a local Compose demo, not a deployment. Docker is not part of CI, so the Compose path is checked on this machine rather than by CI.
 - 1-second feature bars take book state from the processor's once-per-second samples, so the touch can be up to about a second old and `realized_vol` on a 1-second bar is a single return; the 1-minute bars are the ones to read volatility from.
 - Bitfinex's sequence-number flag (`SEQ_ALL`) is documented by the venue as beta; if it stopped being honoured, gaps would go undetected rather than false-alarm.
@@ -141,7 +143,8 @@ Four tables under `norm/`: `trades`, `book_deltas`, `book_snapshots` and `events
 ## Roadmap
 
 - **Phase 2 (v1.1.0, complete):** 1-second and 1-minute feature bars with a lookahead test, Bitfinex as the third venue, and a Redpanda buffer with Prometheus/Grafana metrics.
-- **Phase 3 (v1.2.0, in progress):** scheduled daily capture, published daily samples checked by `tickvault verify`, and public QA history. Still to do before the release: two consecutive scheduled days published, and the Tardis reconciliation.
+- **Phase 3 (v1.2.0, complete):** scheduled daily capture, published daily samples checked by `tickvault verify`, and public QA history.
+- **Next:** the Tardis reconciliation of a real capture, on the free 2027-01-01 file.
 
 ## License
 

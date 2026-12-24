@@ -1,5 +1,5 @@
 # Never copy these into an image: history, local environments, captured data
-# and agent/worktree scaffolding.
+# and local tooling.
 .git
 .github
 .venv

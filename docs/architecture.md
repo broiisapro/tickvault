@@ -127,7 +127,7 @@ Common columns: `venue` (string), `symbol` (string, `BASE-QUOTE`), `exchange_ts_
 
 Runtime: `websockets>=17.2`, `msgspec>=0.22`, `zstandard>=0.25`, `pyarrow>=26`, `polars>=1.30,<2` (Polars 2.0 shipped 2026-10-06 with row-order and dtype changes; stay on 1.x for Phase 1), `duckdb>=1.5.6,<2`, `typer>=0.27`, `sortedcontainers>=2.4`, `httpx>=0.28`, `prometheus-client>=0.26.0`.
 Groups: `dev` = `pytest>=9.1`, `hypothesis>=6.169`, `pytest-asyncio`, `ruff>=0.17`, `mypy>=2.4` (+ stubs as needed); `orchestration` = `dagster>=1.13.26,<2`, `dagster-webserver`; `dashboard` = `streamlit>=1.66`; `buffer` = `aiokafka>=0.14,<0.15`. `[tool.uv] default-groups = ["dev", "orchestration", "dashboard", "buffer"]` so `uv sync --frozen` gives a full dev environment; Docker images sync only what they need.
-Only one agent per wave may change `pyproject.toml`/`uv.lock`.
+Dependency changes go through one pull request at a time, so `uv.lock` never needs a merge.
 
 ## 12. Amendments after Epic 1
 

@@ -170,8 +170,8 @@ def default_connector_factories() -> dict[str, ConnectorFactory]:
 class _BookStates:
     """Each book's LIVE/SYNCING state, derived from the processor's output.
 
-    :class:`BookProcessor` keeps its per-symbol state private (another lane owns
-    that file), so the pipeline reads the same transitions from the rows and
+    :class:`BookProcessor` keeps its per-symbol state private, so the
+    pipeline reads the same transitions from the rows and
     events it emits: a ``venue`` snapshot switches a book LIVE, and a gap,
     checksum failure, invariant violation or reconnect switches it back. The
     processor emits a venue snapshot *before* flagging an invariant violation
