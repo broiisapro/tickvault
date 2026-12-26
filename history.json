@@ -1,0 +1,160 @@
+{
+  "days": [
+    {
+      "book_missing": 0,
+      "captured_minutes": 21,
+      "date": "2026-12-22",
+      "exit_code": 0,
+      "segments": 2,
+      "unexplained": 0,
+      "venues": {
+        "bitfinex": {
+          "coverage": 0.9852000000000001,
+          "day_share": 0.014583333333333334,
+          "messages": 131196,
+          "unexplained": 0,
+          "uptime": 1.0
+        },
+        "coinbase": {
+          "coverage": 0.9873000000000001,
+          "day_share": 0.014583333333333334,
+          "messages": 49868,
+          "unexplained": 0,
+          "uptime": 1.0
+        },
+        "kraken": {
+          "coverage": 0.9868,
+          "day_share": 0.014583333333333334,
+          "messages": 333576,
+          "unexplained": 0,
+          "uptime": 1.0
+        }
+      }
+    },
+    {
+      "book_missing": 0,
+      "captured_minutes": 346,
+      "date": "2026-12-23",
+      "exit_code": 0,
+      "segments": 1,
+      "unexplained": 0,
+      "venues": {
+        "bitfinex": {
+          "coverage": 0.9978,
+          "day_share": 0.24027777777777778,
+          "messages": 2066437,
+          "unexplained": 0,
+          "uptime": 1.0
+        },
+        "coinbase": {
+          "coverage": 0.9999,
+          "day_share": 0.24027777777777778,
+          "messages": 803465,
+          "unexplained": 0,
+          "uptime": 1.0
+        },
+        "kraken": {
+          "coverage": 0.99935,
+          "day_share": 0.24027777777777778,
+          "messages": 4784369,
+          "unexplained": 0,
+          "uptime": 1.0
+        }
+      }
+    },
+    {
+      "book_missing": 0,
+      "captured_minutes": 346,
+      "date": "2026-12-24",
+      "exit_code": 0,
+      "segments": 1,
+      "unexplained": 0,
+      "venues": {
+        "bitfinex": {
+          "coverage": 0.99495,
+          "day_share": 0.24027777777777778,
+          "messages": 2067381,
+          "unexplained": 0,
+          "uptime": 1.0
+        },
+        "coinbase": {
+          "coverage": 1.0,
+          "day_share": 0.24027777777777778,
+          "messages": 785008,
+          "unexplained": 0,
+          "uptime": 1.0
+        },
+        "kraken": {
+          "coverage": 0.9981500000000001,
+          "day_share": 0.24027777777777778,
+          "messages": 4609804,
+          "unexplained": 0,
+          "uptime": 1.0
+        }
+      }
+    },
+    {
+      "book_missing": 0,
+      "captured_minutes": 346,
+      "date": "2026-12-25",
+      "exit_code": 0,
+      "segments": 1,
+      "unexplained": 0,
+      "venues": {
+        "bitfinex": {
+          "coverage": 0.99315,
+          "day_share": 0.24027777777777778,
+          "messages": 2031092,
+          "unexplained": 0,
+          "uptime": 1.0
+        },
+        "coinbase": {
+          "coverage": 0.9999,
+          "day_share": 0.24027777777777778,
+          "messages": 773681,
+          "unexplained": 0,
+          "uptime": 1.0
+        },
+        "kraken": {
+          "coverage": 0.99725,
+          "day_share": 0.24027777777777778,
+          "messages": 4562560,
+          "unexplained": 0,
+          "uptime": 1.0
+        }
+      }
+    },
+    {
+      "book_missing": 0,
+      "captured_minutes": 346,
+      "date": "2026-12-26",
+      "exit_code": 0,
+      "segments": 1,
+      "unexplained": 0,
+      "venues": {
+        "bitfinex": {
+          "coverage": 0.9762,
+          "day_share": 0.24027777777777778,
+          "messages": 1442587,
+          "unexplained": 0,
+          "uptime": 1.0
+        },
+        "coinbase": {
+          "coverage": 0.99995,
+          "day_share": 0.24027777777777778,
+          "messages": 715031,
+          "unexplained": 0,
+          "uptime": 1.0
+        },
+        "kraken": {
+          "coverage": 0.99705,
+          "day_share": 0.24027777777777778,
+          "messages": 3928810,
+          "unexplained": 0,
+          "uptime": 1.0
+        }
+      }
+    }
+  ],
+  "window_days": 30
+}

@@ -1,0 +1,11 @@
+6d678a4d4d15afc248147cd8f68988c4984541c3a1de7ae0df70fc17a94b7710  manifests/date=2026-12-26/manifest.json
+afbfcc1ee1a083a70b89053e7f57bcafed35183f85d43982b3f68074c272caa4  norm/book_deltas/venue=bitfinex/date=2026-12-26/hour=04/sample-2026-12-26-04.parquet
+ba603e80368bc3e5de9bf52fd8039795f3249bf27fdd6c3c6cd3dc01ba340c65  norm/book_deltas/venue=coinbase/date=2026-12-26/hour=04/sample-2026-12-26-04.parquet
+c60335df49453528f09f4ddf18468fd9ec80af05e9e46685ba0acefecb7ee551  norm/book_deltas/venue=kraken/date=2026-12-26/hour=04/sample-2026-12-26-04.parquet
+ea8d75befa719d81f880e39e0c1455f7f46af57ada6267513eb936cde81b6dda  norm/book_snapshots/venue=bitfinex/date=2026-12-26/hour=04/sample-2026-12-26-04.parquet
+ea13e897ddba031d663aaea9424c95f957751329fd23b81800b7c840ee3d239a  norm/book_snapshots/venue=coinbase/date=2026-12-26/hour=04/sample-2026-12-26-04.parquet
+017be28a203fcee2ca0fc1d42988c12a47b0e04c55d4a552ec27c58854c7b2cd  norm/book_snapshots/venue=kraken/date=2026-12-26/hour=04/sample-2026-12-26-04.parquet
+ebf748cc0bb0eedbcda45b98681811b545683f91c984c9651952216052129d2b  norm/trades/venue=bitfinex/date=2026-12-26/hour=04/sample-2026-12-26-04.parquet
+7ee688bdb1d540bd35d5e18459d7e26d62d4b2b4155f7a5ad633b788c408d302  norm/trades/venue=coinbase/date=2026-12-26/hour=04/sample-2026-12-26-04.parquet
+af414b764b4e778337438514ee9954698d402fba3c82a4a996e1a59c7237e534  norm/trades/venue=kraken/date=2026-12-26/hour=04/sample-2026-12-26-04.parquet
+03ebfb063a85a0a18379a3d01c09949c92c2382cb65a370c1207b4fa29d9ff34  sample.json

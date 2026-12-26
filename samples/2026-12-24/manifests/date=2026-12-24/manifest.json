@@ -1,0 +1,91 @@
+{
+  "date": "2026-12-24",
+  "files": [
+    {
+      "bytes": 2563073,
+      "hour": "08",
+      "path": "norm/book_deltas/venue=bitfinex/date=2026-12-24/hour=08/sample-2026-12-24-08.parquet",
+      "row_count": 130820,
+      "sha256": "d6b17761c13326f3cf4de35e744dd2c984f8d6d24f46cbaf5350e222074c6400",
+      "table": "book_deltas",
+      "venue": "bitfinex"
+    },
+    {
+      "bytes": 5211822,
+      "hour": "08",
+      "path": "norm/book_deltas/venue=coinbase/date=2026-12-24/hour=08/sample-2026-12-24-08.parquet",
+      "row_count": 621111,
+      "sha256": "263e6513da4fc4c092ac5477e5cb9809d885aae744bafdb2b3f0b43cfea7adcc",
+      "table": "book_deltas",
+      "venue": "coinbase"
+    },
+    {
+      "bytes": 5658420,
+      "hour": "08",
+      "path": "norm/book_deltas/venue=kraken/date=2026-12-24/hour=08/sample-2026-12-24-08.parquet",
+      "row_count": 301005,
+      "sha256": "e10596aca8420e7825ba92db603e56d7a430743356a9d2b13aefbf767619bba1",
+      "table": "book_deltas",
+      "venue": "kraken"
+    },
+    {
+      "bytes": 237899,
+      "hour": "08",
+      "path": "norm/book_snapshots/venue=bitfinex/date=2026-12-24/hour=08/sample-2026-12-24-08.parquet",
+      "row_count": 35960,
+      "sha256": "6d3a606234c4b79798f7bcd935dab33b3c8ce2e66c3ef306b4a85e10795b98cf",
+      "table": "book_snapshots",
+      "venue": "bitfinex"
+    },
+    {
+      "bytes": 278099,
+      "hour": "08",
+      "path": "norm/book_snapshots/venue=coinbase/date=2026-12-24/hour=08/sample-2026-12-24-08.parquet",
+      "row_count": 36000,
+      "sha256": "147159804225801ff0f3af8d711fc6ae1ddb2290193586eba3906e5d0c2ae82c",
+      "table": "book_snapshots",
+      "venue": "coinbase"
+    },
+    {
+      "bytes": 252645,
+      "hour": "08",
+      "path": "norm/book_snapshots/venue=kraken/date=2026-12-24/hour=08/sample-2026-12-24-08.parquet",
+      "row_count": 36020,
+      "sha256": "9b706b10b4f146d36c8e1183b4152f92e5627dce594671ca38d49678a79f5377",
+      "table": "book_snapshots",
+      "venue": "kraken"
+    },
+    {
+      "bytes": 29471,
+      "hour": "08",
+      "path": "norm/trades/venue=bitfinex/date=2026-12-24/hour=08/sample-2026-12-24-08.parquet",
+      "row_count": 888,
+      "sha256": "1ef1658d4e9eaf01f2f69574c44689f04ea399b07e962efe436fd8ad2e93e0a3",
+      "table": "trades",
+      "venue": "bitfinex"
+    },
+    {
+      "bytes": 432874,
+      "hour": "08",
+      "path": "norm/trades/venue=coinbase/date=2026-12-24/hour=08/sample-2026-12-24-08.parquet",
+      "row_count": 22491,
+      "sha256": "d1b53276d8ec8663b89b908d6eb4921c446b56174e5cf8c88f420f4f62aa219e",
+      "table": "trades",
+      "venue": "coinbase"
+    },
+    {
+      "bytes": 67898,
+      "hour": "08",
+      "path": "norm/trades/venue=kraken/date=2026-12-24/hour=08/sample-2026-12-24-08.parquet",
+      "row_count": 3300,
+      "sha256": "256db96d5ab18fcabb9f96733d4c3904c7a3dd0af8cf02c0455b8eaaa6154494",
+      "table": "trades",
+      "venue": "kraken"
+    }
+  ],
+  "totals": {
+    "bytes": 14732201,
+    "files": 9,
+    "row_count": 1187595
+  }
+}
