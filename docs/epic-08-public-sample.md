@@ -104,6 +104,44 @@ $ echo $?
 1
 ```
 
+## Reconciliation
+
+The published `BTC-USD` sample of 2027-01-01 was compared with Tardis.dev's free
+file for the same day, an independent recording of the same venue. The sample is
+the full hour 06:00–07:00 UTC, from the scheduled capture that started at
+04:02 UTC. Run on 2027-01-02, with the files listed in the sample's `SHA256SUMS`
+downloaded to `tv-sample`:
+
+```console
+$ uv run tickvault verify --manifest https://tickvault.mokshsiruvani.com/samples/2027-01-01/manifests/date=2027-01-01/manifest.json
+verify https://tickvault.mokshsiruvani.com/samples/2027-01-01/manifests/date=2027-01-01/manifest.json: 9/9 files ok
+
+$ uv run tickvault reconcile --tardis-date 2027-01-01 --venue coinbase --symbol BTC-USD --data tv-sample
+window: 2027-01-01T06:00:00.123852000Z .. 2027-01-01T06:59:59.569715000Z
+tardis trades: 19863
+tickvault trades: 19863
+matched: 19863
+missing in tickvault: 0
+extra in tickvault: 0
+price mismatches: 0
+size mismatches: 0
+side mismatches: 0
+```
+
+Every trade matched, so there are no mismatches to explain. `reconcile` compares
+only the window where both sides have data, which could hide a trade lost at the
+very start or end. A separate count over the whole hour gives the same
+19,863 trades on both sides, and the exchange timestamps agree to the
+microsecond, the precision of the Tardis file.
+
+The result covers one hour of trades for one symbol on one venue. It says nothing
+about order books, about Kraken or Bitfinex, or about the rest of the day.
+
+The Tardis file had 815,632 trades for the day and SHA-256
+`f4b96f68acde1a49c3999bc0fa1545bbe7a166e733448af9bbe2010650c887a1`. The sample
+leaves the site after 30 days like every other one; to repeat the check later,
+use the sample of a newer first-of-month day with that day's free Tardis file.
+
 ## Key decisions and reasoning
 
 - **At most one hour of one symbol, not the whole day.** The five-minute probe
