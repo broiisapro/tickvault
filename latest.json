@@ -1,0 +1,15 @@
+{
+  "book_missing": 0,
+  "date": "2027-01-02",
+  "exit_code": 0,
+  "generated_at": "2027-01-02T09:27:40Z",
+  "rows": 6,
+  "sample": "samples/2027-01-02/manifests/date=2027-01-02/manifest.json",
+  "source": "live",
+  "unexplained": 0,
+  "venues": [
+    "bitfinex",
+    "coinbase",
+    "kraken"
+  ]
+}

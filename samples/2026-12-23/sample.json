@@ -1,0 +1,25 @@
+{
+  "date": "2026-12-23",
+  "hour": "04",
+  "minutes": 30,
+  "rows": {
+    "book_deltas": 1009796,
+    "book_snapshots": 145891,
+    "events": 2,
+    "trades": 23425
+  },
+  "source": {
+    "book_missing": 0,
+    "date": "2026-12-23",
+    "exit_code": 0,
+    "report": "reports/qa-2026-12-23.json",
+    "rows": 6,
+    "unexplained": 0
+  },
+  "symbol": "BTC-USD",
+  "venues": [
+    "bitfinex",
+    "coinbase",
+    "kraken"
+  ]
+}
