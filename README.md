@@ -19,7 +19,7 @@ TickVault streams level-2 order books and trades from Coinbase, Kraken and Bitfi
 - **Book invariants** after every applied update: crossed book, negative size, duplicate level (`test_crossed_book_is_flagged`, `test_invariant_violation_flags_resync_and_syncing`).
 - **Deterministic replay:** two replays of the same raw input produce byte-identical Parquet (`test_two_replays_are_byte_identical`, `test_replay_twice_produces_identical_trees`).
 - **QA that fails loudly:** `tickvault qa` exits 1 on any unexplained anomaly or missing book, and writes JSON + Markdown reports per day.
-- **Tardis.dev reconciliation** of trades by `trade_id`, fixture-tested; the fixture carries deliberate discrepancies that the report must find.
+- **Tardis.dev reconciliation** of trades by `trade_id`. One published hour of Coinbase `BTC-USD` matched Tardis's file exactly, 19,863 of 19,863 trades; a test fixture with deliberate discrepancies shows that the report finds differences when they exist.
 - **Lookahead-safe features.** `tickvault features` derives 1-second and 1-minute bars — touch, spread, top-5 depth imbalance, trade count, volume, signed volume, VWAP, realized volatility — from the normalized tree, using only rows strictly before each bar's close. `test_features_lookahead.py` deletes every row at or after a cutoff and asserts that every earlier bar is unchanged, for fixed cutoffs and a Hypothesis property over the cutoff.
 - **Bitfinex checksum with JavaScript number formatting.** Bitfinex hashes the top 25 levels with numbers rendered the way its JavaScript client renders them (`1e-7`, never `1e-07`; no trailing zeros, `0.50` becomes `0.5`), compared as a signed 32-bit CRC. `test_bitfinex_checksum_matches_reference_vectors` pins the venue's documented example and three live-captured vectors.
 - **A buffer that survives a writer crash.** With `ingest --buffer` the ingester publishes the exact raw-layer bytes to Redpanda and `tickvault consume` writes them raw-first; offsets commit only after a flush and the raw reader skips exact duplicate lines, so `test_writer_restart_loses_nothing` and `test_replay_after_writer_crash_equals_single_writer_replay` prove a restarted writer loses no message and replay equals a single-writer run.
@@ -43,6 +43,7 @@ the live message rate is set by the venues.
 | `tickvault features` on the bundled sample, 2026-10-15 | 0.8 s wall; 7,197 1-second bars and 124 1-minute bars over 4 venue/symbol pairs (`uv run tickvault features --data dashboard/sample --date 2026-10-15 --out /tmp/tv-features`) |
 | 120 s three-venue live ingest, 2026-10-29 | 37,905 raw messages — Coinbase 4,081, Kraken 22,545, Bitfinex 11,279; `tickvault qa` reports unexplained 0 and exits 0 (`uv run tickvault ingest --venues coinbase,kraken,bitfinex --symbols BTC-USD,ETH-USD --duration 120 --out /tmp/tv-readme`) |
 | First scheduled capture day, 2026-12-23, on a GitHub-hosted runner | 7,654,271 messages in 346 minutes — Coinbase 803,465, Kraken 4,784,369, Bitfinex 2,066,437; `unexplained 0` ([report](https://tickvault.mokshsiruvani.com/history.html)) |
+| Coinbase `BTC-USD` trades against Tardis.dev, 2027-01-01 06:00–07:00 UTC | 19,863 of 19,863 matched; 0 missing, 0 extra, 0 price, size or side mismatches (`uv run tickvault reconcile --tardis-date 2027-01-01 --venue coinbase --symbol BTC-USD --data <sample>`; [details](docs/epic-08-public-sample.md#reconciliation)) |
 | Test suite | 914 tests, plus 8 live-network tests excluded by default (`uv run pytest -q`) |
 
 ## Architecture
@@ -131,20 +132,19 @@ Four tables under `norm/`: `trades`, `book_deltas`, `book_snapshots` and `events
 
 ## Limitations
 
-- Three venues (Coinbase, Kraken, Bitfinex); reconciliation is fixture-tested against Coinbase only — Kraken, Bitfinex and a real Tardis capture are not covered yet.
+- Three venues (Coinbase, Kraken, Bitfinex); reconciliation against Tardis covers Coinbase trades only. The real comparison is one hour of `BTC-USD`; order books, Kraken and Bitfinex have not been compared with an outside source.
 - The hosted dashboard serves the fixed 30-minute sample, not a live feed, and has no features view yet.
 - Capture is scheduled, not continuous: each published day covers only its recorded share, scheduled runs can start late or be dropped by GitHub, and raw data from those runs is kept for 3 days.
 - Published samples are one symbol and at most one hour; a busy hour is cut to its first 30, 15, 10 or 5 minutes to stay within 16 MiB. Days with more than one full segment have only been simulated.
 - The buffer and metrics stack (`make demo-buffer`) is a local Compose demo, not a deployment. Docker is not part of CI, so the Compose path is checked on this machine rather than by CI.
 - 1-second feature bars take book state from the processor's once-per-second samples, so the touch can be up to about a second old and `realized_vol` on a 1-second bar is a single return; the 1-minute bars are the ones to read volatility from.
 - Bitfinex's sequence-number flag (`SEQ_ALL`) is documented by the venue as beta; if it stopped being honoured, gaps would go undetected rather than false-alarm.
-- The reconciliation of a real capture against Tardis is still open; it is planned on the free 2027-01-01 Coinbase file.
 
 ## Roadmap
 
 - **Phase 2 (v1.1.0, complete):** 1-second and 1-minute feature bars with a lookahead test, Bitfinex as the third venue, and a Redpanda buffer with Prometheus/Grafana metrics.
 - **Phase 3 (v1.2.0, complete):** scheduled daily capture, published daily samples checked by `tickvault verify`, and public QA history.
-- **Next:** the Tardis reconciliation of a real capture, on the free 2027-01-01 file.
+- **After v1.2.0 (complete):** a captured hour reconciled against Tardis's free 2027-01-01 file.
 
 ## License
 
